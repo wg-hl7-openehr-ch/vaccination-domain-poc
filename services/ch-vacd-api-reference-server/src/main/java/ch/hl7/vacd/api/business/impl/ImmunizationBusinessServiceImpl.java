@@ -274,7 +274,9 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 		}
 		validateCorrection(current.immunization(), resource, patient);
 
-		FlatDiff.Diff diff = FlatDiff.between(toFlat(current.immunization(), patient), toFlat(resource, patient));
+		Mapping correctedMapping = toFlat(resource, patient);
+		FlatDiff.Diff diff = FlatDiff.between(toFlat(current.immunization(), patient).flat(),
+				correctedMapping.flat());
 		if (diff.isEmpty()) {
 			log.info("Immunization id={} is unchanged, no new version", id.getIdPart());
 			return current.immunization();
@@ -282,8 +284,17 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 		log.info("Correcting Immunization id={}: changed={} removed={}", id.getIdPart(), diff.changed().keySet(),
 				diff.removed());
 
+		String correctedFlat = FlatDiff.apply(current.flat(), diff);
+
+		// only a correction that writes a new version is logged
+		String sessionId = UUID.randomUUID().toString();
+		logArtefact(sessionId, patientId, ArtefactEntityType.INBUNDLE, correctedMapping.inBundle());
+		logArtefact(sessionId, patientId, ArtefactEntityType.PROCBUNDLE, correctedMapping.procBundle());
+		logArtefact(sessionId, patientId, ArtefactEntityType.FLAT, correctedMapping.flat());
+		logArtefact(sessionId, patientId, ArtefactEntityType.SPLIT, correctedFlat);
+
 		String versionUid = ehrbaseClient.updateCompositionFlat(current.ehrId(), current.versionUid(),
-				FlatDiff.apply(current.flat(), diff), ChVacdOpenEhrConstants.ADMIN_TEMPLATE);
+				correctedFlat, ChVacdOpenEhrConstants.ADMIN_TEMPLATE);
 		log.info("Stored Composition uid={} for Immunization id={}", versionUid, id.getIdPart());
 
 		// identifiers and references of the entity stay as they are
@@ -326,7 +337,14 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 				.collect(Collectors.toSet());
 	}
 
-	private String toFlat(Immunization immunization, Patient patient) {
+	/**
+	 * The steps of mapping an Immunization to a FLAT Composition, named after the
+	 * artefacts they are logged as.
+	 */
+	private record Mapping(String inBundle, String procBundle, String flat) {
+	}
+
+	private Mapping toFlat(Immunization immunization, Patient patient) {
 		// work on a copy: the document resolves the patient from the reference
 		ChVacdImmunization imm = fhirContext.newJsonParser().parseResource(ChVacdImmunization.class,
 				fhirContext.newJsonParser().encodeResourceToString(immunization));
@@ -336,16 +354,19 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 		immAdmin.addImmunization(imm);
 		immAdmin.setPatient(patient);
 
+		String inBundle = fhirContext.newJsonParser().setPrettyPrint(true).encodeResourceToString(immAdmin);
+
 		ChVacdImmunizationAdministrationDocument chvacdToEHR = RessourceUtil
 				.createOpenFhirImmunizationAdministrationDocument(immAdmin, fhirContext);
-		String flatJson = openFhirClient.toOpenEhr(fhirContext.newJsonParser().encodeResourceToString(chvacdToEHR));
+		String procBundle = fhirContext.newJsonParser().encodeResourceToString(chvacdToEHR);
+		String flatJson = openFhirClient.toOpenEhr(procBundle);
 
 		List<String> splitDocuments = RessourceUtil.splitByMedicationManagement(flatJson);
 		if (splitDocuments.size() != 1) {
 			throw new IllegalStateException(
 					"Expected one Composition for one Immunization, got " + splitDocuments.size());
 		}
-		return splitDocuments.get(0);
+		return new Mapping(inBundle, procBundle, splitDocuments.get(0));
 	}
 
 	private Provenance parseProvenance(String provenance) {

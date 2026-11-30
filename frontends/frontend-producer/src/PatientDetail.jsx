@@ -91,7 +91,10 @@ function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVacci
 
   // Nach einer Korrektur (oder einem Versionskonflikt) die Liste neu laden
   useEffect(() => {
-    if (vaccinationsStamp) loadVaccinations();
+    if (vaccinationsStamp) {
+      loadVaccinations();
+      loadPatientLog();
+    }
   }, [vaccinationsStamp]);
 
   useEffect(() => {

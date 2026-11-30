@@ -41,6 +41,8 @@ import ch.hl7.vacd.api.client.EhrbaseClient;
 import ch.hl7.vacd.api.client.OpenFhirClient;
 import ch.hl7.vacd.api.domain.CompositionVersion;
 import ch.hl7.vacd.api.domain.FlatComposition;
+import ch.hl7.vacd.api.entity.ArtefactEntity;
+import ch.hl7.vacd.api.entity.ArtefactEntityType;
 import ch.hl7.vacd.api.entity.ResourceEntity;
 import ch.hl7.vacd.api.entity.ResourceIdentifierEntity;
 import ch.hl7.vacd.api.entity.ResourceReferenceEntity;
@@ -301,7 +303,17 @@ class ImmunizationBusinessServiceImplTest {
 		assertEquals(2, entity.getIdentifiers().size());
 		assertEquals(versionUid(1), entity.getIdentifiers().get(0).getIdValue());
 		assertEquals(1, entity.getReferences().size());
-		verifyNoInteractions(artefactRepository);
+
+		// the steps are logged as one session, the written FLAT as SPLIT
+		ArgumentCaptor<ArtefactEntity> artefacts = ArgumentCaptor.forClass(ArtefactEntity.class);
+		verify(artefactRepository, times(4)).save(artefacts.capture());
+		assertEquals(List.of(ArtefactEntityType.INBUNDLE, ArtefactEntityType.PROCBUNDLE, ArtefactEntityType.FLAT,
+				ArtefactEntityType.SPLIT),
+				artefacts.getAllValues().stream().map(ArtefactEntity::getArtefactType).toList());
+		assertEquals(1, artefacts.getAllValues().stream().map(ArtefactEntity::getSessionId).distinct().count());
+		assertTrue(artefacts.getAllValues().stream().allMatch(a -> PATIENT_ID.equals(a.getPatientId())));
+		assertTrue(artefacts.getAllValues().get(0).getArtefact().contains("LOT-KORR"));
+		assertEquals(flat.getValue(), artefacts.getAllValues().get(3).getArtefact());
 	}
 
 	@Test
