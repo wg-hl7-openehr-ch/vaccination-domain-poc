@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 
 import org.hl7.fhir.instance.model.api.IIdType;
 import org.hl7.fhir.r4.model.Bundle;
+import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Identifier;
 import org.hl7.fhir.r4.model.Immunization;
@@ -63,6 +64,8 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 	public Immunization createImmunization(ChVacdImmunization immunization) {
 
 		validateImmunization(immunization);
+		// a stored status other than completed would read as marked
+		RessourceUtil.validateStatus(immunization);
 
 		// Get ehr id
 		String patientId = immunization.getPatient().getReferenceElement().getIdPart();
@@ -155,6 +158,10 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 
 		List<ResourceEntity> found = store.findByResourceTypeAndResourceId("Immunization", id.getIdPart());
 		if (found != null && !found.isEmpty()) {
+			Optional<Immunization> marked = markedSnapshot(found.get(0));
+			if (marked.isPresent()) {
+				return marked.get();
+			}
 			return loadCurrent(found.get(0)).immunization();
 
 //			try {
@@ -245,9 +252,32 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 	}
 
 	/**
+	 * The snapshot of an Immunization marked as entered-in-error. Its Composition
+	 * is deleted in the EHR, so the snapshot in the local store is all there is.
+	 *
+	 * @return the snapshot, or empty if the Immunization is not marked
+	 */
+	private Optional<Immunization> markedSnapshot(ResourceEntity entity) {
+		Immunization stored;
+		try {
+			stored = fhirContext.newJsonParser().parseResource(Immunization.class, entity.getJson());
+		} catch (DataFormatException e) {
+			log.warn("Stored JSON of Immunization id={} is not an Immunization: {}", entity.getResourceId(),
+					e.getMessage());
+			return Optional.empty();
+		}
+		if (stored.getStatus() != Immunization.ImmunizationStatus.ENTEREDINERROR) {
+			return Optional.empty();
+		}
+		stored.setId(entity.getResourceId());
+		return Optional.of(stored);
+	}
+
+	/**
 	 * Corrects the content of a stored Immunization by writing a new version of its
 	 * Composition. Only the keys that differ between the current and the corrected
-	 * Immunization are written, see {@link FlatDiff}.
+	 * Immunization are written, see {@link FlatDiff}. With status entered-in-error
+	 * the Immunization is marked instead, see {@link #markEnteredInError}.
 	 */
 	@Override
 	@Transactional
@@ -258,6 +288,22 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 			throw new ResourceNotFoundException(id);
 		}
 		ResourceEntity entity = found.get(0);
+
+		Optional<Immunization> marked = markedSnapshot(entity);
+		if (marked.isPresent()) {
+			String markedVersion = marked.get().getMeta().getVersionId();
+			if (id.hasVersionIdPart() && !id.getVersionIdPart().equals(markedVersion)) {
+				throw new PreconditionFailedException("Immunization/" + id.getIdPart() + " is at version "
+						+ markedVersion + ", not at version " + id.getVersionIdPart());
+			}
+			throw new UnprocessableEntityException(
+					"Immunization/" + id.getIdPart() + " is marked as entered-in-error and cannot be changed");
+		}
+
+		if (resource.getStatus() == Immunization.ImmunizationStatus.ENTEREDINERROR) {
+			return markEnteredInError(id, entity, resource, provenance);
+		}
+
 		Provenance provenanceResource = parseProvenance(provenance);
 
 		Current current = loadCurrent(entity);
@@ -315,21 +361,98 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 	 * @param patient   the patient of the stored Immunization
 	 */
 	private void validateCorrection(Immunization current, Immunization corrected, Patient patient) {
-		String currentPatientId = current.getPatient().getReferenceElement().getIdPart();
-		String correctedPatientId = RessourceUtil.removeUrn(corrected.getPatient().getReferenceElement().getIdPart());
-		if (!currentPatientId.equals(correctedPatientId)) {
-			throw new UnprocessableEntityException("Immunization.patient must not be changed by a correction");
-		}
-
-		// the export finds the stored Immunization by these
-		if (!identifiers(current).equals(identifiers(corrected))) {
-			throw new UnprocessableEntityException("Immunization.identifier must not be changed by a correction");
-		}
+		validateSameImmunization(current, corrected, "a correction");
 
 		if (corrected.getStatus() != Immunization.ImmunizationStatus.COMPLETED) {
 			throw new UnprocessableEntityException("Immunization.status must stay 'completed' in a correction");
 		}
 		RessourceUtil.validateOccurrenceDate(corrected, patient);
+	}
+
+	/**
+	 * The rules a marking as entered-in-error has to meet. Apart from these, nothing
+	 * is taken from the marking.
+	 *
+	 * @param current the Immunization as it is stored
+	 * @param marking the Immunization as the client sent it
+	 */
+	private void validateMarking(Immunization current, Immunization marking) {
+		validateSameImmunization(current, marking, "marking it as entered-in-error");
+
+		if (!marking.getStatusReason().hasText() || marking.getStatusReason().getText().isBlank()) {
+			throw new UnprocessableEntityException(
+					"Immunization.statusReason.text must give the reason for marking it as entered-in-error");
+		}
+	}
+
+	private void validateSameImmunization(Immunization current, Immunization changed, String by) {
+		String currentPatientId = current.getPatient().getReferenceElement().getIdPart();
+		String changedPatientId = RessourceUtil.removeUrn(changed.getPatient().getReferenceElement().getIdPart());
+		if (!currentPatientId.equals(changedPatientId)) {
+			throw new UnprocessableEntityException("Immunization.patient must not be changed by " + by);
+		}
+
+		// the export finds the stored Immunization by these
+		if (!identifiers(current).equals(identifiers(changed))) {
+			throw new UnprocessableEntityException("Immunization.identifier must not be changed by " + by);
+		}
+	}
+
+	/**
+	 * Marks a stored Immunization as entered-in-error. Its Composition is deleted
+	 * in the EHR, which keeps the earlier versions; the local store keeps a
+	 * snapshot of the Immunization as it was, with status entered-in-error and the
+	 * reason. The snapshot is built from the stored Immunization, not from the
+	 * request. Marking is final.
+	 * <p>
+	 * The local changes are written first and the Composition is deleted last: an
+	 * EHR failure rolls the local changes back, a deletion in the EHR cannot be
+	 * rolled back by us.
+	 */
+	private Immunization markEnteredInError(IdType id, ResourceEntity entity, ChVacdImmunization resource,
+			String provenance) {
+		if (!id.hasVersionIdPart()) {
+			throw new PreconditionFailedException(
+					"Marking Immunization/" + id.getIdPart() + " as entered-in-error requires If-Match");
+		}
+		Provenance provenanceResource = parseProvenance(provenance);
+
+		Current current = loadCurrent(entity);
+		String currentVersion = CompositionVersion.versionNumber(current.versionUid());
+		if (!id.getVersionIdPart().equals(currentVersion)) {
+			throw new PreconditionFailedException("Immunization/" + id.getIdPart() + " is at version "
+					+ currentVersion + ", not at version " + id.getVersionIdPart());
+		}
+		validateMarking(current.immunization(), resource);
+		String reason = resource.getStatusReason().getText();
+
+		// EHRbase writes the deletion as the version after the deleted one
+		String markedVersion = String.valueOf(Integer.parseInt(currentVersion) + 1);
+		Immunization snapshot = current.immunization().copy();
+		snapshot.setStatus(Immunization.ImmunizationStatus.ENTEREDINERROR);
+		snapshot.setStatusReason(new CodeableConcept().setText(reason));
+		snapshot.getMeta().setVersionId(markedVersion);
+		snapshot.getMeta().setLastUpdated(new Date());
+		log.info("Marking Immunization id={} as entered-in-error at version {}", id.getIdPart(), markedVersion);
+
+		String patientId = current.immunization().getPatient().getReferenceElement().getIdPart();
+		String sessionId = UUID.randomUUID().toString();
+		artefactRepository.save(new ArtefactEntity(sessionId, patientId, ArtefactEntityType.INBUNDLE,
+				fhirContext.newJsonParser().setPrettyPrint(true).encodeResourceToString(resource)));
+		artefactRepository.save(new ArtefactEntity(sessionId, patientId, ArtefactEntityType.FROMEHR, current.flat()));
+
+		// identifiers and references of the entity stay as they are
+		entity.setJson(fhirContext.newJsonParser().encodeResourceToString(snapshot));
+		store.save(entity);
+		if (provenanceResource == null) {
+			provenanceResource = new Provenance();
+			provenanceResource.addReason().setText(reason);
+		}
+		storeProvenance(provenanceResource, id.getIdPart(), markedVersion);
+		store.flush();
+
+		ehrbaseClient.deleteComposition(current.ehrId(), current.versionUid());
+		return snapshot;
 	}
 
 	private static Set<String> identifiers(Immunization immunization) {

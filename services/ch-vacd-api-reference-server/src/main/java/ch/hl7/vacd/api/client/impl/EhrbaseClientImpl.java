@@ -10,6 +10,7 @@ import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
 import ch.hl7.vacd.api.client.EhrbaseClient;
 import ch.hl7.vacd.api.domain.CompositionVersion;
 import ch.hl7.vacd.api.domain.FlatComposition;
+import ch.hl7.vacd.api.exceptions.CompositionDeletedException;
 import ch.hl7.vacd.api.openehr.ChVacdOpenEhrConstants;
 
 import org.slf4j.Logger;
@@ -277,7 +278,7 @@ public class EhrbaseClientImpl implements EhrbaseClient {
 	/**
 	 * GET the latest version of a Composition in FLAT format. EHRbase returns the
 	 * latest version when the uid carries no version; the version uid is in the
-	 * ETag header.
+	 * ETag header. A deleted Composition is answered with 204, no body and no ETag.
 	 */
 	@Override
 	public FlatComposition getLatestCompositionFlat(String ehrId, String versionedObjectUid) {
@@ -285,6 +286,9 @@ public class EhrbaseClientImpl implements EhrbaseClient {
 			String url = baseUrl + "/ehr/" + ehrId + "/composition/" + versionedObjectUid + "?format=FLAT";
 			HttpEntity<Void> request = new HttpEntity<>(headers(MediaType.APPLICATION_JSON));
 			ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET, request, String.class);
+			if (response.getStatusCode().value() == 204) {
+				throw new CompositionDeletedException(versionedObjectUid);
+			}
 			String etag = response.getHeaders().getFirst("ETag");
 			if (etag == null) {
 				throw new RuntimeException("EHRbase GET composition: no ETag in response for " + versionedObjectUid);
@@ -337,6 +341,35 @@ public class EhrbaseClientImpl implements EhrbaseClient {
 			throw e;
 		} catch (Exception e) {
 			throw new RuntimeException("EHRbase PUT composition failed", e);
+		}
+	}
+
+	/**
+	 * DELETE a Composition by its latest version uid. EHRbase answers 204 and
+	 * writes a version marking the deletion. It answers 409 if the version uid is
+	 * not the latest, and 404 if the Composition is deleted already. The ETag of
+	 * the answer is the deleted version uid, so it is not used.
+	 */
+	@Override
+	public void deleteComposition(String ehrId, String precedingVersionUid) {
+		try {
+			String url = baseUrl + "/ehr/" + ehrId + "/composition/" + precedingVersionUid;
+			HttpEntity<Void> request = new HttpEntity<>(headers(MediaType.APPLICATION_JSON));
+			restTemplate.exchange(url, HttpMethod.DELETE, request, String.class);
+		} catch (HttpStatusCodeException e) {
+			log.error("EHRbase DELETE composition {} returned {}: {}", precedingVersionUid, e.getStatusCode(),
+					e.getResponseBodyAsString());
+			int status = e.getStatusCode().value();
+			if (status == 409 || status == 404) {
+				throw new PreconditionFailedException(
+						"Composition " + precedingVersionUid + " is not the latest version anymore");
+			}
+			throw new RuntimeException(
+					"EHRbase DELETE composition " + e.getStatusCode() + ": " + e.getResponseBodyAsString(), e);
+		} catch (RuntimeException e) {
+			throw e;
+		} catch (Exception e) {
+			throw new RuntimeException("EHRbase DELETE composition failed", e);
 		}
 	}
 

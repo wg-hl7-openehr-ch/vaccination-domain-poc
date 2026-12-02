@@ -15,12 +15,16 @@ public interface ImmunizationBusinessService {
 	Immunization readImmunization(IdType id);
 
 	/**
-	 * Corrects the content of a stored Immunization.
+	 * Corrects the content of a stored Immunization, or marks it as
+	 * entered-in-error if the resource has that status. Marking requires the
+	 * version part of the id and a reason in statusReason.text; a marked
+	 * Immunization cannot be changed anymore.
 	 *
 	 * @param id         the id of the stored Immunization; its version part, if
-	 *                   present, is the version the correction is based on
-	 * @param resource   the corrected Immunization
-	 * @param provenance a Provenance resource (JSON) describing the correction, or
+	 *                   present, is the version the change is based on
+	 * @param resource   the corrected Immunization, or the Immunization with status
+	 *                   entered-in-error
+	 * @param provenance a Provenance resource (JSON) describing the change, or
 	 *                   null
 	 */
 	Immunization updateImmunization(IdType id, ChVacdImmunization resource, String provenance);
