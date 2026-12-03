@@ -7,6 +7,7 @@ import org.hl7.fhir.r4.model.Immunization;
 import org.projecthusky.fhir.vacd.ch.common.resource.r4.ChVacdImmunization;
 
 import ca.uhn.fhir.rest.param.ReferenceParam;
+import ca.uhn.fhir.rest.param.TokenParam;
 
 public interface ImmunizationBusinessService {
 
@@ -29,6 +30,12 @@ public interface ImmunizationBusinessService {
 	 */
 	Immunization updateImmunization(IdType id, ChVacdImmunization resource, String provenance);
 
-	List<Immunization> searchImmunizations(ReferenceParam patient);
+	/**
+	 * The Immunizations of a patient, including those marked as entered-in-error.
+	 *
+	 * @param patient the patient
+	 * @param status  the status to search for, or null for all
+	 */
+	List<Immunization> searchImmunizations(ReferenceParam patient, TokenParam status);
 
 }

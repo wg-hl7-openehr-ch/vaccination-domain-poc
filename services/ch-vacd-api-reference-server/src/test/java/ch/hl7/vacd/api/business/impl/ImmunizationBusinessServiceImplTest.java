@@ -33,9 +33,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.param.ReferenceParam;
+import ca.uhn.fhir.rest.param.TokenParam;
 import ca.uhn.fhir.rest.server.exceptions.BaseServerResponseException;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
+import ca.uhn.fhir.rest.server.exceptions.ResourceGoneException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
 import ca.uhn.fhir.rest.server.exceptions.UnprocessableEntityException;
 import ch.hl7.vacd.api.client.EhrbaseClient;
@@ -279,7 +281,7 @@ class ImmunizationBusinessServiceImplTest {
 		ehrHolds(2, "LOT-V2", "2021-01-01T00:00:00+00:00");
 		when(store.findByResourceType("Immunization")).thenReturn(List.of(entity));
 
-		List<Immunization> result = service.searchImmunizations(new ReferenceParam("Patient/" + PATIENT_ID));
+		List<Immunization> result = service.searchImmunizations(new ReferenceParam("Patient/" + PATIENT_ID), null);
 
 		assertEquals(1, result.size());
 		assertEquals("2", result.get(0).getMeta().getVersionId());
@@ -696,5 +698,93 @@ class ImmunizationBusinessServiceImplTest {
 		var ex = assertThrows(UnprocessableEntityException.class, () -> service.createImmunization(immunization));
 		assertTrue(ex.getMessage().contains("must be 'completed'"), ex.getMessage());
 		verifyNoInteractions(ehrbaseClient, openFhirClient, artefactRepository);
+	}
+
+	// -------------------------------------------------------------------------
+	// searchImmunizations by status, deleted Compositions
+	// -------------------------------------------------------------------------
+
+	private static final String MARKED_ID = "aaaaaaaa-0000-4000-8000-000000000002";
+	private static final String MARKED_COMPOSITION_UID = "cccccccc-0000-4000-8000-000000000002";
+
+	/** A second Immunization of the patient, marked as entered-in-error. */
+	private ResourceEntity markedImmunization() {
+		Immunization snapshot = new Immunization();
+		snapshot.setId(MARKED_ID);
+		snapshot.setStatus(Immunization.ImmunizationStatus.ENTEREDINERROR);
+		snapshot.getStatusReason().setText(REASON);
+		snapshot.getMeta().setVersionId("2");
+		snapshot.setPatient(new Reference("Patient/" + PATIENT_ID));
+		ResourceEntity marked = new ResourceEntity();
+		marked.setResourceType("Immunization");
+		marked.setResourceId(MARKED_ID);
+		marked.setJson(fhirContext.newJsonParser().encodeResourceToString(snapshot));
+		marked.addIdentifier(new ResourceIdentifierEntity().setIdSystem("urn:che:epr:ch-vacd:composition-uid")
+				.setIdValue(MARKED_COMPOSITION_UID + "::local.ehrbase.org::1").setResourceEntity(marked));
+		marked.addIdentifier(new ResourceIdentifierEntity().setIdSystem("urn:che:epr:ch-vacd:ehr-id")
+				.setIdValue("urn:uuid:" + EHR_ID).setResourceEntity(marked));
+		marked.addReference(new ResourceReferenceEntity().setSourceField("Immunization.patient")
+				.setTargetType("Patient").setTargetId(PATIENT_ID).setSourceEntity(marked));
+		return marked;
+	}
+
+	private List<String> search(TokenParam status) {
+		return service.searchImmunizations(new ReferenceParam("Patient/" + PATIENT_ID), status).stream()
+				.map(imm -> imm.getIdElement().getIdPart()).toList();
+	}
+
+	@Test
+	void searchImmunizations_withoutStatus_findsMarkedAndLive() {
+		when(store.findByResourceType("Immunization")).thenReturn(List.of(entity, markedImmunization()));
+
+		assertEquals(List.of(IMMUNIZATION_ID, MARKED_ID), search(null));
+	}
+
+	@Test
+	void searchImmunizations_completed_leavesMarkedOut_withoutAskingTheEhr() {
+		when(store.findByResourceType("Immunization")).thenReturn(List.of(entity, markedImmunization()));
+
+		assertEquals(List.of(IMMUNIZATION_ID), search(new TokenParam("completed")));
+		verify(ehrbaseClient, never()).getLatestCompositionFlat(anyString(), eq(MARKED_COMPOSITION_UID));
+	}
+
+	@Test
+	void searchImmunizations_enteredInError_findsMarkedFromTheSnapshot_withoutAskingTheEhr() {
+		when(store.findByResourceType("Immunization")).thenReturn(List.of(entity, markedImmunization()));
+
+		List<Immunization> result = service.searchImmunizations(new ReferenceParam("Patient/" + PATIENT_ID),
+				new TokenParam("http://hl7.org/fhir/event-status", "entered-in-error"));
+
+		assertEquals(1, result.size());
+		assertEquals(MARKED_ID, result.get(0).getIdElement().getIdPart());
+		assertEquals(REASON, result.get(0).getStatusReason().getText());
+		assertEquals("2", result.get(0).getMeta().getVersionId());
+		verifyNoInteractions(ehrbaseClient, openFhirClient);
+	}
+
+	@Test
+	void searchImmunizations_statusOfAnotherSystem_findsNothing() {
+		when(store.findByResourceType("Immunization")).thenReturn(List.of(entity, markedImmunization()));
+
+		assertEquals(List.of(), search(new TokenParam("http://example.org/other", "completed")));
+		verifyNoInteractions(ehrbaseClient, openFhirClient);
+	}
+
+	@Test
+	void searchImmunizations_deletedButNotMarked_isLeftOut() {
+		when(store.findByResourceType("Immunization")).thenReturn(List.of(entity, markedImmunization()));
+		// the Composition was deleted, the local marking was lost
+		deleted = true;
+
+		assertEquals(List.of(MARKED_ID), search(null));
+		assertEquals(List.of(), search(new TokenParam("completed")));
+	}
+
+	@Test
+	void readImmunization_deletedButNotMarked_isGone() {
+		deleted = true;
+
+		assertThrows(ResourceGoneException.class,
+				() -> service.readImmunization(new IdType("Immunization", IMMUNIZATION_ID)));
 	}
 }

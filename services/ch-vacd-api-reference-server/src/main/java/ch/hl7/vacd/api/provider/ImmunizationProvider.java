@@ -20,6 +20,7 @@ import ca.uhn.fhir.rest.annotation.Update;
 import ca.uhn.fhir.rest.api.MethodOutcome;
 import ca.uhn.fhir.rest.api.server.RequestDetails;
 import ca.uhn.fhir.rest.param.ReferenceParam;
+import ca.uhn.fhir.rest.param.TokenParam;
 import ca.uhn.fhir.rest.server.IResourceProvider;
 import ch.hl7.vacd.api.business.ImmunizationBusinessService;
 
@@ -70,9 +71,10 @@ public class ImmunizationProvider extends AbstractProvider implements IResourceP
 	}
 
 	@Search
-	public List<Immunization> search(@OptionalParam(name = "patient") ReferenceParam patient) {
+	public List<Immunization> search(@OptionalParam(name = Immunization.SP_PATIENT) ReferenceParam patient,
+			@OptionalParam(name = Immunization.SP_STATUS) TokenParam status) {
 
-		return immunizationBusinessService.searchImmunizations(patient);
+		return immunizationBusinessService.searchImmunizations(patient, status);
 
 	}
 

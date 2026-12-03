@@ -30,8 +30,10 @@ import org.springframework.stereotype.Service;
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.parser.DataFormatException;
 import ca.uhn.fhir.rest.param.ReferenceParam;
+import ca.uhn.fhir.rest.param.TokenParam;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
+import ca.uhn.fhir.rest.server.exceptions.ResourceGoneException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
 import ca.uhn.fhir.rest.server.exceptions.UnprocessableEntityException;
 import ch.hl7.vacd.api.business.ImmunizationBusinessService;
@@ -43,6 +45,7 @@ import ch.hl7.vacd.api.entity.ArtefactEntity;
 import ch.hl7.vacd.api.entity.ArtefactEntityType;
 import ch.hl7.vacd.api.entity.ResourceEntity;
 import ch.hl7.vacd.api.entity.ResourceReferenceEntity;
+import ch.hl7.vacd.api.exceptions.CompositionDeletedException;
 import ch.hl7.vacd.api.openehr.ChVacdOpenEhrConstants;
 import ch.hl7.vacd.api.repo.ArtefactRepository;
 import ch.hl7.vacd.api.repo.ResourceRepository;
@@ -192,6 +195,8 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 	 * Loads the latest version of the Composition of a stored Immunization from the
 	 * EHR and converts it to FHIR. The stored composition-uid may carry the version
 	 * the Immunization was created with; only its versioned object uid is used.
+	 *
+	 * @throws ResourceGoneException if the Composition is deleted in the EHR
 	 */
 	private Current loadCurrent(ResourceEntity entity) {
 		String compositionuid = entity.getIdentifiers().stream()
@@ -207,7 +212,15 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 				.getIdValue());
 
 		String versionedObjectUid = CompositionVersion.versionedObjectUid(compositionuid);
-		FlatComposition composition = ehrbaseClient.getLatestCompositionFlat(ehrId, versionedObjectUid);
+		FlatComposition composition;
+		try {
+			composition = ehrbaseClient.getLatestCompositionFlat(ehrId, versionedObjectUid);
+		} catch (CompositionDeletedException e) {
+			// a marking whose local changes were lost after the deletion
+			log.error("Composition {} of Immunization id={} is deleted, but the Immunization is not marked as "
+					+ "entered-in-error", versionedObjectUid, entity.getResourceId());
+			throw new ResourceGoneException("Immunization/" + entity.getResourceId() + " is not available anymore");
+		}
 		String flatImmJson = composition.flat();
 		log.info("Retrieved flat JSON for compositionUid={} ehrId={}:\n{}", composition.versionUid(), ehrId,
 				flatImmJson);
@@ -524,9 +537,17 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 		store.save(entity);
 	}
 
+	/**
+	 * The Immunizations of a patient. The status is known from the local store, so
+	 * Immunizations of another status are left out before the EHR is asked. An
+	 * Immunization whose Composition is deleted but which is not marked is left
+	 * out, it is never shown as valid.
+	 *
+	 * @param status the status to search for, or null for all
+	 */
 	@Override
 	@Transactional
-	public List<Immunization> searchImmunizations(ReferenceParam patient) {
+	public List<Immunization> searchImmunizations(ReferenceParam patient, TokenParam status) {
 		List<ResourceEntity> stored = store.findByResourceType("Immunization");
 		List<Immunization> out = new ArrayList<>();
 		for (ResourceEntity e : stored) {
@@ -537,9 +558,22 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 					.findFirst().isPresent()) {
 				continue;
 			}
-			String immunizationId = e.getResourceId();
-			Immunization imm = readImmunization(new IdType("Immunization/" + immunizationId));
-			out.add(imm);
+			Optional<Immunization> marked = markedSnapshot(e);
+			Immunization.ImmunizationStatus storedStatus = marked.isPresent()
+					? Immunization.ImmunizationStatus.ENTEREDINERROR
+					: Immunization.ImmunizationStatus.COMPLETED;
+			if (!matches(status, storedStatus)) {
+				continue;
+			}
+			if (marked.isPresent()) {
+				out.add(marked.get());
+				continue;
+			}
+			try {
+				out.add(loadCurrent(e).immunization());
+			} catch (ResourceGoneException ex) {
+				// logged by loadCurrent
+			}
 
 //			var imm = ((Immunization) fhirContext.newJsonParser().parseResource(e.getJson()));
 //			imm.setId(e.getResourceId());
@@ -588,6 +622,20 @@ public class ImmunizationBusinessServiceImpl extends AbstractBusinessService imp
 //			out.add(imm);
 		}
 		return out;
+	}
+
+	/**
+	 * Whether a status matches the status search parameter. Only completed
+	 * Immunizations are stored, and marked ones as entered-in-error.
+	 */
+	private static boolean matches(TokenParam param, Immunization.ImmunizationStatus status) {
+		if (param == null || param.getValue() == null) {
+			return true;
+		}
+		if (param.getSystem() != null && !param.getSystem().isEmpty() && !status.getSystem().equals(param.getSystem())) {
+			return false;
+		}
+		return status.toCode().equals(param.getValue());
 	}
 
 }
