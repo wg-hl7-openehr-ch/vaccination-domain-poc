@@ -38,3 +38,26 @@ Authorization: Bearer {{authTokenDoctor}}
 %}
 
 ###
+### Markiere eine Impfung als Fehler (endgültig)
+# id und version aus GET /api/bff-producer/vaccinations?personId=… übernehmen
+POST http://localhost:3003/api/bff-producer/immunizations/{{immunizationId}}/entered-in-error?personId=3fa85f64-5717-4562-b3fc-2c963f66afa6
+Content-Type: application/json
+Authorization: Bearer {{authTokenDoctor}}
+
+{
+  "version": "1",
+  "reason": "Falscher Patient gewählt"
+}
+
+> {%
+    client.test("Request executed successfully", function() {
+        client.assert(response.status === 200, "Response status is not 200 OK");
+    });
+
+    client.test("Entry is marked as entered in error", function() {
+        client.assert(response.body.enteredInError === true, "enteredInError is not true");
+        client.assert(response.body.corrected === false, "corrected is not false");
+    });
+%}
+
+###

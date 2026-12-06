@@ -23,7 +23,9 @@ public record VaccinationDto(
         Integer seriesDoses,
         String version,
         Instant lastUpdated,
-        boolean corrected
+        boolean corrected,
+        boolean enteredInError,
+        String enteredInErrorReason
 ) {
     public VaccinationDto {
         if (id == null) {

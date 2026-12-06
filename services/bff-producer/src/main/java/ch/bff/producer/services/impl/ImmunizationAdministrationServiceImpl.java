@@ -52,6 +52,7 @@ import ch.bff.producer.mapstruct.VaccinationsMapper;
 import ch.bff.producer.provider.models.AdministeredDose;
 import ch.bff.producer.provider.models.CodingDto;
 import ch.bff.producer.provider.models.ImmunizationCreateDto;
+import ch.bff.producer.provider.models.ImmunizationEnteredInErrorDto;
 import ch.bff.producer.provider.models.ImmunizationUpdateDto;
 import ch.bff.producer.provider.models.PractitionerDto;
 import ch.bff.producer.provider.models.RouteOfAdministration;
@@ -202,7 +203,38 @@ public class ImmunizationAdministrationServiceImpl extends AbstractReadService
 	}
 
 	/**
-	 * The reason of a correction as the Provenance the FHIR server expects in the
+	 * Marks a stored Immunization as entered in error: reads it at its latest
+	 * version and writes it back with status entered-in-error and the reason. The
+	 * FHIR server keeps the entry as it is otherwise, marking is final. It rejects
+	 * the marking (412) if the entry was changed since
+	 * {@code enteredInErrorDto.version()}.
+	 */
+	@Override
+	public VaccinationDto markImmunizationEnteredInError(String patientIamId, String immunizationId,
+			ImmunizationEnteredInErrorDto enteredInErrorDto) {
+
+		log.info("Marking Immunization {} of patient IAM ID {} as entered in error at version {}", immunizationId,
+				patientIamId, enteredInErrorDto.version());
+
+		var immunization = fhirClient.getImmunizationById(immunizationId);
+		if (immunization == null
+				|| !patientIamId.equals(immunization.getPatient().getReferenceElement().getIdPart())) {
+			throw new NotFoundException("Impfeintrag nicht gefunden");
+		}
+
+		immunization.setStatus(Immunization.ImmunizationStatus.ENTEREDINERROR);
+		immunization.setStatusReason(new CodeableConcept().setText(enteredInErrorDto.reason()));
+
+		var marked = fhirClient.putImmunization(immunizationId, immunization,
+				"W/\"" + enteredInErrorDto.version() + "\"", toProvenanceHeader(enteredInErrorDto.reason()));
+		log.info("Marked Immunization {} as entered in error at version {}", immunizationId,
+				marked.getMeta().getVersionId());
+
+		return vaccinationsMapper.toVaccinationDto(marked);
+	}
+
+	/**
+	 * The reason of a correction or marking as the Provenance the FHIR server expects in the
 	 * X-Provenance header. Non-ASCII characters are written as JSON escapes,
 	 * header values are not safe beyond ASCII.
 	 */
@@ -445,7 +477,7 @@ public class ImmunizationAdministrationServiceImpl extends AbstractReadService
 				dto.routeOfAdministration().toString().toLowerCase(), dto.siteOfAdministration(),
 				new PractitionerDto("Dr. med. Sarah Müller", "7601000123456"), dto.vaccinationReason(),
 				toCodingDtos(targetDiseases), null, dto.administeredDose(), dto.doseNumber(), dto.seriesDoses(), null,
-				null, false);
+				null, false, false, null);
 	}
 
 	private List<CodingDto> toCodingDtos(List<Coding> targetDiseases) {

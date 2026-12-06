@@ -1,9 +1,12 @@
 package ch.bff.producer.services.impl;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Coding;
@@ -12,6 +15,8 @@ import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Practitioner;
 import org.hl7.fhir.r4.model.PractitionerRole;
 import org.hl7.fhir.r4.model.Reference;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import ca.uhn.fhir.context.FhirContext;
@@ -24,6 +29,8 @@ import ch.bff.producer.services.VaccinationsReadService;
 public class VaccinationsReadServiceImpl extends AbstractReadService implements VaccinationsReadService {
 
 	public static final String IMMUNIZATION_LOINC_CODE = "11369-6";
+	private static final String ENTERED_IN_ERROR = "entered-in-error";
+	private static final Logger log = LoggerFactory.getLogger(VaccinationsReadServiceImpl.class);
 	private final VaccinationsMapper vaccinationsMapper;
 
 	public VaccinationsReadServiceImpl(FhirClient fhirClient, VaccinationsMapper vaccinationsMapper) {
@@ -31,8 +38,7 @@ public class VaccinationsReadServiceImpl extends AbstractReadService implements 
 		this.vaccinationsMapper = vaccinationsMapper;
 	}
 
-	@Override
-	public List<VaccinationDto> getVaccinationList(String patientIamId) {
+	private List<VaccinationDto> getRecordedVaccinations(String patientIamId) {
 		var params = new Parameters();
 		// params.addParameter().setName("patientId").setValue(new
 		// StringType(patientIamId));
@@ -67,6 +73,51 @@ public class VaccinationsReadServiceImpl extends AbstractReadService implements 
 					resolvePractitionerDisplay(imm, practitionerRoleDisplayMap);
 					return imm;
 				}).map(vaccinationsMapper::toVaccinationDto).toList();
+	}
+
+	/**
+	 * The vaccinations of the patient: those of the vaccination record, then those
+	 * marked as entered in error, which the record leaves out.
+	 */
+	@Override
+	public List<VaccinationDto> getVaccinationList(String patientIamId) {
+		var vaccinations = new ArrayList<>(getRecordedVaccinations(patientIamId));
+		var ids = vaccinations.stream().map(VaccinationDto::id).collect(Collectors.toCollection(HashSet::new));
+		for (var marked : getEnteredInErrorVaccinations(patientIamId)) {
+			if (ids.add(marked.id())) {
+				vaccinations.add(marked);
+			}
+		}
+		return vaccinations;
+	}
+
+	/**
+	 * The vaccinations marked as entered in error. A failure here leaves them out
+	 * instead of failing the whole list, which the caller would replace with
+	 * sample data.
+	 */
+	private List<VaccinationDto> getEnteredInErrorVaccinations(String patientIamId) {
+		Bundle bundle;
+		try {
+			bundle = fhirClient.searchImmunizations(patientIamId, ENTERED_IN_ERROR);
+		} catch (Exception e) {
+			log.warn("Immunizations marked as entered in error of patient {} not available: {}", patientIamId,
+					e.getMessage(), e);
+			return List.of();
+		}
+		var vaccinations = new ArrayList<VaccinationDto>();
+		for (var entry : bundle.getEntry()) {
+			if (!(entry.getResource() instanceof Immunization imm)) {
+				continue;
+			}
+			try {
+				vaccinations.add(vaccinationsMapper.toVaccinationDto(imm));
+			} catch (Exception e) {
+				log.warn("Immunization {} marked as entered in error cannot be shown: {}",
+						imm.getIdElement().getIdPart(), e.getMessage(), e);
+			}
+		}
+		return vaccinations;
 	}
 
 	@Override

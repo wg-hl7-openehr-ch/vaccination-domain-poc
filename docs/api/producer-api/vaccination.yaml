@@ -7,7 +7,7 @@ components:
   schemas:
     VaccinationDto:
       type: object
-      description: "Repräsentiert den Lese-Zustand (Read) eines Impfeintrags"
+      description: "Repräsentiert den Lese-Zustand (Read) eines Impfeintrags. GET /vaccinations?personId= liefert auch die als Fehler markierten Einträge (enteredInError), nach den gültigen."
       properties:
         id:
           type: string
@@ -106,16 +106,24 @@ components:
         version:
           type: string
           example: "2"
-          description: "Version des Impfeintrags; bei einer Korrektur unverändert mitzuschicken"
+          description: "Version des Impfeintrags; bei einer Korrektur oder Markierung als Fehler unverändert mitzuschicken"
         lastUpdated:
           type: string
           format: date-time
           example: "2026-11-23T13:24:50.191Z"
-          description: "Zeitpunkt der letzten Änderung des Eintrags; bei einem korrigierten Eintrag der Zeitpunkt der letzten Korrektur"
+          description: "Zeitpunkt der letzten Änderung des Eintrags; bei einem korrigierten Eintrag der Zeitpunkt der letzten Korrektur, bei einem als Fehler markierten der Zeitpunkt der Markierung"
         corrected:
           type: boolean
           example: true
-          description: "Gibt an, ob der Eintrag nach der Erfassung korrigiert wurde (Version grösser als 1)"
+          description: "Gibt an, ob der Eintrag nach der Erfassung korrigiert wurde (Version grösser als 1); bei einem als Fehler markierten Eintrag immer false"
+        enteredInError:
+          type: boolean
+          example: false
+          description: "Gibt an, ob der Eintrag als Fehler markiert wurde (entered-in-error). Ein markierter Eintrag kann nicht mehr geändert werden und ist für Patientinnen und Patienten nicht sichtbar."
+        enteredInErrorReason:
+          type: string
+          example: "Falscher Patient gewählt"
+          description: "Grund der Markierung als Fehler; nur bei einem markierten Eintrag gesetzt"
       required:
         - id
         - vaccineName

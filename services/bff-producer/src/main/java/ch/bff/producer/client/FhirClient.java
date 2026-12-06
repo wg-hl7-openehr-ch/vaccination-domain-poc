@@ -67,6 +67,14 @@ public interface FhirClient {
 	Bundle getPatientLogEntries(@RequestParam("patient") String patient);
 
     /**
+     * @param patient the patient id
+     * @param status  the status, e.g. entered-in-error
+     * @return the Immunizations of the patient with that status
+     */
+    @GetMapping("/Immunization")
+    Bundle searchImmunizations(@RequestParam("patient") String patient, @RequestParam("status") String status);
+
+    /**
      * @return the Immunization at its latest version (meta.versionId); an unknown
      *         ID comes back as an empty resource
      */
@@ -74,7 +82,8 @@ public interface FhirClient {
     Immunization getImmunizationById(@PathVariable("id") String id);
 
     /**
-     * Corrects an Immunization: the server writes a new version of it.
+     * Corrects an Immunization, or marks it as entered-in-error: the server writes
+     * a new version of it.
      *
      * @param ifMatch    the version the correction is based on, as W/"&lt;version&gt;";
      *                   the server answers 412 if it is no longer the latest

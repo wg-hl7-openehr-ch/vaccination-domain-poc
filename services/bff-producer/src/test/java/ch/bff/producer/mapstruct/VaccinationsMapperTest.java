@@ -90,4 +90,29 @@ class VaccinationsMapperTest {
 		assertFalse(dto.corrected());
 	}
 
+	@Test
+	void testToVaccinationDto_enteredInError_isMarkedWithReason_andNotCorrected() {
+		testImmunization.setStatus(Immunization.ImmunizationStatus.ENTEREDINERROR);
+		testImmunization.getStatusReason().setText("Falscher Patient gewählt");
+		testImmunization.getMeta().setVersionId("3");
+
+		VaccinationDto dto = mapper.toVaccinationDto(testImmunization);
+
+		assertTrue(dto.enteredInError());
+		assertEquals("Falscher Patient gewählt", dto.enteredInErrorReason());
+		assertEquals("3", dto.version());
+		assertFalse(dto.corrected(), "the version of the marking is no correction");
+	}
+
+	@Test
+	void testToVaccinationDto_completed_isNotMarked() {
+		testImmunization.setStatus(Immunization.ImmunizationStatus.COMPLETED);
+		testImmunization.getStatusReason().setText("left over");
+
+		VaccinationDto dto = mapper.toVaccinationDto(testImmunization);
+
+		assertFalse(dto.enteredInError());
+		assertNull(dto.enteredInErrorReason());
+	}
+
 }

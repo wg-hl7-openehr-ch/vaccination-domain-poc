@@ -22,6 +22,7 @@ import ch.bff.producer.exception.NotFoundException;
 import ch.bff.producer.exception.RestExceptionHandler;
 import ch.bff.producer.exception.ValidationException;
 import ch.bff.producer.provider.models.ImmunizationCreateDto;
+import ch.bff.producer.provider.models.ImmunizationEnteredInErrorDto;
 import ch.bff.producer.provider.models.ImmunizationUpdateDto;
 import ch.bff.producer.provider.models.VaccinationDto;
 import ch.bff.producer.services.ImmunizationAdministrationService;
@@ -33,7 +34,7 @@ import jakarta.servlet.ServletException;
 /**
  * Verifies how failures surface over HTTP: create → 400 with the message,
  * import → 412 with the unprefixed message, correction → 409 on a version
- * conflict and 404 for an unknown entry.
+ * conflict and 404 for an unknown entry, marking as entered in error likewise.
  */
 class ImmunizationProviderErrorMappingTest {
 
@@ -57,6 +58,12 @@ class ImmunizationProviderErrorMappingTest {
 			@Override
 			public VaccinationDto updateImmunization(String patientIamId, String immunizationId,
 					ImmunizationUpdateDto dto) {
+				throw ex;
+			}
+
+			@Override
+			public VaccinationDto markImmunizationEnteredInError(String patientIamId, String immunizationId,
+					ImmunizationEnteredInErrorDto dto) {
 				throw ex;
 			}
 
@@ -155,6 +162,45 @@ class ImmunizationProviderErrorMappingTest {
 						.contentType(MediaType.APPLICATION_JSON).content(UPDATE_BODY)));
 
 		assertSame(fhirError, ex.getCause());
+	}
+
+	// ---- marking as entered in error ----
+
+	private static final String MARK_BODY = """
+			{"version":"1","reason":"Falscher Patient gewählt"}
+			""";
+
+	private static org.springframework.test.web.servlet.RequestBuilder mark(String body) {
+		return post("/api/immunizations/i1/entered-in-error").param("personId", "p1")
+				.contentType(MediaType.APPLICATION_JSON).content(body);
+	}
+
+	@Test
+	void mark_fhirServer412_returns409WithReloadMessage() throws Exception {
+		mvcThrowing(fhirError(412, "Immunization/i1 is at version 2, not at version 1")).perform(mark(MARK_BODY))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.message").value("Eintrag wurde inzwischen geändert, bitte neu laden"));
+	}
+
+	@Test
+	void mark_notFoundException_returns404WithMessage() throws Exception {
+		mvcThrowing(new NotFoundException("Impfeintrag nicht gefunden")).perform(mark(MARK_BODY))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.message").value("Impfeintrag nicht gefunden"));
+	}
+
+	@Test
+	void mark_fhirServer422_returns400WithDiagnostics() throws Exception {
+		mvcThrowing(fhirError(422, "Immunization/i1 is marked as entered-in-error and cannot be changed"))
+				.perform(mark(MARK_BODY)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.message")
+						.value("Immunization/i1 is marked as entered-in-error and cannot be changed"));
+	}
+
+	@Test
+	void mark_withoutReason_returns400WithMessage() throws Exception {
+		mvcThrowing(new IllegalStateException("service must not be called")).perform(mark("{\"version\":\"1\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message").value("Grund der Markierung als Fehler ist ein Pflichtfeld"));
 	}
 
 	@Test
