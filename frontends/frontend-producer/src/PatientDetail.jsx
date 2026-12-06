@@ -1,6 +1,6 @@
 // Screen 2 — Patient vaccination history (Swiss Impfausweis style)
 
-function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVaccinationCreated, onExportVaccination, onEditVaccination, justCorrected, vaccinationsStamp }) {
+function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVaccinationCreated, onExportVaccination, onEditVaccination, justCorrected, vaccinationsStamp, onMarkEnteredInError, justMarked }) {
   const { patients } = window.AppData;
   const patient = (patients || []).find((p) => p.id === patientId);
   const [records, setRecords] = useState([]);
@@ -89,7 +89,7 @@ function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVacci
     }
   }, [justAdded]);
 
-  // Nach einer Korrektur (oder einem Versionskonflikt) die Liste neu laden
+  // Nach einer Korrektur oder Markierung (oder einem Versionskonflikt) die Liste neu laden
   useEffect(() => {
     if (vaccinationsStamp) {
       loadVaccinations();
@@ -169,6 +169,9 @@ function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVacci
 
   if (!patient) return <div className="page">Patient:in nicht gefunden.</div>;
 
+  // Als Fehler markierte Einträge werden angezeigt, zählen aber nirgends mit.
+  const liveRecords = useMemo(() => records.filter((r) => !r.enteredInError), [records]);
+
   // Group by target disease, sort chronologically within group.
   const groups = useMemo(() => {
     const map = new Map();
@@ -177,21 +180,29 @@ function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVacci
       map.get(r.disease).push(r);
     }
     for (const arr of map.values()) arr.sort((a, b) => a.date.localeCompare(b.date));
-    const groupArr = [...map.entries()].map(([disease, items]) => ({
-      disease,
-      items,
-      latest: items[items.length - 1].date
-    }));
-    groupArr.sort((a, b) => b.latest.localeCompare(a.latest));
+    const groupArr = [...map.entries()].map(([disease, items]) => {
+      const live = items.filter((r) => !r.enteredInError);
+      return {
+        disease,
+        items,
+        liveCount: live.length,
+        markedCount: items.length - live.length,
+        // null, wenn alle Einträge der Gruppe als Fehler markiert sind
+        latest: live.length > 0 ? live[live.length - 1].date : null,
+        sortKey: (live.length > 0 ? live : items)[(live.length > 0 ? live : items).length - 1].date
+      };
+    });
+    // Gruppen mit gültigen Einträgen zuerst, jeweils die jüngste oben
+    groupArr.sort((a, b) => (a.latest === null) - (b.latest === null) || b.sortKey.localeCompare(a.sortKey));
     return groupArr;
   }, [records]);
 
   const stats = useMemo(() => {
-    const total = records.length;
-    const diseases = new Set(records.map((r) => r.disease)).size;
-    const recent = records.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+    const total = liveRecords.length;
+    const diseases = new Set(liveRecords.map((r) => r.disease)).size;
+    const recent = liveRecords.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
     return { total, diseases, recent };
-  }, [records]);
+  }, [liveRecords]);
 
   return (
     <main className="page">
@@ -238,6 +249,18 @@ function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVacci
             <div className="toast-title">Impfung korrigiert</div>
             <div className="toast-sub">
               {justCorrected.vaccine} · {formatDate(justCorrected.date, { short: true })} wurde als neue Version gespeichert.
+            </div>
+          </div>
+        </div>
+      }
+
+      {justMarked &&
+      <div className="toast-success">
+          <div className="toast-icon"><Icon.Check /></div>
+          <div>
+            <div className="toast-title">Impfung als Fehler markiert</div>
+            <div className="toast-sub">
+              {justMarked.vaccine} · {formatDate(justMarked.date, { short: true })} erscheint nicht mehr im Impfausweis.
             </div>
           </div>
         </div>
@@ -290,8 +313,8 @@ function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVacci
             <h2 className="section-title">Impfausweis</h2>
           </div>
           <div className="detail-actions-right">
-            <button className="btn btn-primary" onClick={handleImportVaccination} disabled={records.length > 0} title="Impfausweis importieren" aria-label="Impfausweis importieren"><Icon.Upload /></button>
-            <button className="btn btn-primary" onClick={handleExportVaccination} disabled={records.length === 0} title="Impfausweis exportieren" aria-label="Impfausweis exportieren"><Icon.Download /></button>
+            <button className="btn btn-primary" onClick={handleImportVaccination} disabled={liveRecords.length > 0} title="Impfausweis importieren" aria-label="Impfausweis importieren"><Icon.Upload /></button>
+            <button className="btn btn-primary" onClick={handleExportVaccination} disabled={liveRecords.length === 0} title="Impfausweis exportieren" aria-label="Impfausweis exportieren"><Icon.Download /></button>
             <button className="btn btn-primary" onClick={onAddVaccination} title="Neue Impfung erfassen" aria-label="Neue Impfung erfassen"><Icon.Plus /></button>
           </div>
         </div>
@@ -330,7 +353,7 @@ function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVacci
       {!vaxLoading &&
       <div className="vax-groups">
           {groups.map((g) =>
-          <VaccinationGroup key={g.disease} group={g} justAddedId={justAdded?._addedId} onEdit={onEditVaccination} />
+          <VaccinationGroup key={g.disease} group={g} justAddedId={justAdded?._addedId} onEdit={onEditVaccination} onMarkEnteredInError={onMarkEnteredInError} />
           )}
           {groups.length === 0 &&
           <div className="card" style={{ padding: 32, textAlign: 'center', color: 'var(--text-3)' }}>
@@ -343,7 +366,7 @@ function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVacci
 
 }
 
-function VaccinationGroup({ group, justAddedId, onEdit }) {
+function VaccinationGroup({ group, justAddedId, onEdit, onMarkEnteredInError }) {
   return (
     <section className="vax-group card">
       <header className="vax-group-head">
@@ -352,12 +375,13 @@ function VaccinationGroup({ group, justAddedId, onEdit }) {
           <div>
             <div className="vax-group-title">{group.disease}</div>
             <div className="vax-group-meta">
-              {group.items.length} {group.items.length === 1 ? "Eintrag" : "Einträge"}
-              {" · "}letzte Dosis {formatDate(group.latest, { short: true })}
+              {group.liveCount} {group.liveCount === 1 ? "Eintrag" : "Einträge"}
+              {group.markedCount > 0 && <>{" · "}{group.markedCount} als Fehler markiert</>}
+              {group.latest && <>{" · "}letzte Dosis {formatDate(group.latest, { short: true })}</>}
             </div>
           </div>
         </div>
-        <span className="badge badge-accent"><Icon.Check /> Geschützt</span>
+        {group.latest && <span className="badge badge-accent"><Icon.Check /> Geschützt</span>}
       </header>
 
       <ol className="vax-timeline">
@@ -368,7 +392,7 @@ function VaccinationGroup({ group, justAddedId, onEdit }) {
               ? `Dosis ${r.doseNumber} / ${r.seriesDoses}`
               : r.dose;
           return (
-            <li key={r.id} className={"vax-entry" + (justAddedId === r.id ? " is-new" : "")}>
+            <li key={r.id} className={"vax-entry" + (justAddedId === r.id ? " is-new" : "") + (r.enteredInError ? " is-withdrawn" : "")}>
               <div className="vax-tl-dot" aria-hidden="true" />
               <div className="vax-entry-card">
                 <div className="vax-entry-main">
@@ -376,7 +400,8 @@ function VaccinationGroup({ group, justAddedId, onEdit }) {
                     <span className="vax-vaccine">{r.vaccine}</span>
                     <span className="vax-dose-pill">{doseLabel}</span>
                     {justAddedId === r.id && <span className="badge badge-success">Neu</span>}
-                    {r.corrected && <span className="badge badge-neutral">Korrigiert am {formatDate(r.lastUpdated, { short: true })}</span>}
+                    {r.corrected && !r.enteredInError && <span className="badge badge-neutral">Korrigiert am {formatDate(r.lastUpdated, { short: true })}</span>}
+                    {r.enteredInError && <span className="badge badge-danger">Als Fehler markiert am {formatDate(r.lastUpdated, { short: true })}</span>}
                   </div>
                   <div className="vax-entry-meta-row">
                     <span><b className="tnum">{formatDate(r.date)}</b></span>
@@ -396,15 +421,27 @@ function VaccinationGroup({ group, justAddedId, onEdit }) {
                       Impfgrund: {r.vaccinationReason.swissLabel || r.vaccinationReason.display || r.vaccinationReason}
                     </div>
                   )}
-                </div>
-                <div className="vax-entry-side">
-                  <div className="vax-entry-doc">{r.practitioner?.doctorName || 'Dr. S. Müller'}</div>
-                  <div className="vax-entry-gln mono">{r.practitioner ? 'GLN ' + r.practitioner.gln?.slice(0, 4) + '…' + r.practitioner.gln?.slice(-4) : 'GLN 7601…3456'}</div>
-                  {/* nur Einträge mit Version lassen sich korrigieren */}
-                  {onEdit && r.version &&
-                    <button className="btn btn-sm vax-entry-edit" onClick={() => onEdit(r)}>Bearbeiten</button>
+                  {r.enteredInError &&
+                    <div className="vax-entry-withdrawn-reason">Grund der Markierung: {r.enteredInErrorReason || '—'}</div>
                   }
                 </div>
+                {r.enteredInError
+                  ? <div className="vax-entry-side">
+                      {/* ein markierter Eintrag kennt keine aufgelöste Fachperson, also auch keinen Platzhalter */}
+                      {r.practitioner?.doctorName && <div className="vax-entry-doc">{r.practitioner.doctorName}</div>}
+                    </div>
+                  : <div className="vax-entry-side">
+                      <div className="vax-entry-doc">{r.practitioner?.doctorName || 'Dr. S. Müller'}</div>
+                      <div className="vax-entry-gln mono">{r.practitioner ? 'GLN ' + r.practitioner.gln?.slice(0, 4) + '…' + r.practitioner.gln?.slice(-4) : 'GLN 7601…3456'}</div>
+                      {/* nur Einträge mit Version lassen sich korrigieren oder als Fehler markieren */}
+                      {r.version && (onEdit || onMarkEnteredInError) &&
+                        <div className="vax-entry-actions">
+                          {onEdit && <button className="btn btn-sm" onClick={() => onEdit(r)}>Bearbeiten</button>}
+                          {onMarkEnteredInError && <button className="btn btn-sm btn-danger-ghost" onClick={() => onMarkEnteredInError(r)}>Als Fehler markieren</button>}
+                        </div>
+                      }
+                    </div>
+                }
               </div>
             </li>
           );

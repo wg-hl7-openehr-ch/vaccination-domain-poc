@@ -7,6 +7,8 @@ function App() {
   const [editing, setEditing] = useState(null);
   const [justCorrected, setJustCorrected] = useState(null);
   const [vaccinationsStamp, setVaccinationsStamp] = useState(0);
+  const [marking, setMarking] = useState(null);
+  const [justMarked, setJustMarked] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -44,6 +46,7 @@ function App() {
   const openPatient = (id) => {
     setJustAdded(null);
     setJustCorrected(null);
+    setJustMarked(null);
     setRoute({ name: "detail", patientId: id });
   };
 
@@ -60,6 +63,13 @@ function App() {
     setJustCorrected(record);
     reloadVaccinations();
     setTimeout(() => setJustCorrected((j) => (j === record ? null : j)), 4500);
+  };
+
+  const handleVaccinationMarked = (record) => {
+    setMarking(null);
+    setJustMarked(record);
+    reloadVaccinations();
+    setTimeout(() => setJustMarked((j) => (j === record ? null : j)), 4500);
   };
 
   if (loading) {
@@ -108,6 +118,8 @@ function App() {
           onEditVaccination={setEditing}
           justCorrected={justCorrected}
           vaccinationsStamp={vaccinationsStamp}
+          onMarkEnteredInError={setMarking}
+          justMarked={justMarked}
         />
       )}
 
@@ -125,6 +137,16 @@ function App() {
           initial={editing}
           onCancel={() => setEditing(null)}
           onVaccinationCorrected={handleVaccinationCorrected}
+          onStale={reloadVaccinations}
+        />
+      )}
+
+      {marking && route.name === "detail" && (
+        <EnteredInErrorDialog
+          patient={(window.AppData.patients || []).find(p => p.id === route.patientId)}
+          record={marking}
+          onCancel={() => setMarking(null)}
+          onMarked={handleVaccinationMarked}
           onStale={reloadVaccinations}
         />
       )}
