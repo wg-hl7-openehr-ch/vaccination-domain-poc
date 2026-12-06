@@ -240,8 +240,8 @@ The storage pointcuts fire only if provider code calls
   fire. The only update is the correction `PUT /Immunization/{id}`
   (§6.5), so the `update` rule only allows `Immunization` for the scope.
   The provider loads the stored resource and checks patient, recording
-  organization, `If-Match` and that only `status` / `statusReason`
-  changed itself (§8.7).
+  organization, `If-Match`, the `X-Provenance` reason and the allowed
+  changes itself (§8.7).
 - **Operations** (`$export-document`, `$create-share-code`,
   `$redeem-share-code`, `$withdraw`, `$represented-persons`, `$expand`)
   need explicit
@@ -293,6 +293,18 @@ business layer, not only in interceptors.
   `RequestDetails` user data for the later steps.
 - Only the providers listed in `fhir.providers` are loaded; an empty list
   loads **all** providers. Keep the list explicit and minimal.
+
+### 3.7 Corrections in EHRbase (§6.5)
+
+EHRbase 2.31 accepts the `openEHR-AUDIT_DETAILS` header on the
+composition endpoints but ignores it: the controller does not pass it
+on, and `DELETE` and `POST` with the header store no description and
+only the technical user as committer. Write corrections via
+`POST /ehr/{ehr_id}/contribution` with `commit_audit.description` (the
+reason) and `commit_audit.committer` (name and GLN in `external_ref`).
+`commit_audit` and the contribution `audit` both need `system_id`;
+`lifecycle_state` is ignored (always `complete`). A stale
+`preceding_version_uid` gives `409`.
 
 ---
 

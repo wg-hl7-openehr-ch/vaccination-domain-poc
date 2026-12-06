@@ -556,37 +556,52 @@ practitioner, and the platform records which organization entered them
 entries with `primarySource = false`, so readers can tell a transcribed
 entry from a first-hand one.
 
-**Corrections.** A wrong entry is corrected by setting its status to
-`entered-in-error` — never by deleting or rewriting it. Corrections use
-the regular update `PUT /Immunization/{id}` (listed for `Immunization`
-in the [CH VACD CapabilityStatement](https://fhir.ch/ig/ch-vacd/7.0.0-ballot/CapabilityStatement-ch-vacd-api-capstmt-srv.html)
+**Corrections.** Entries are never removed from the record. Corrections
+use the regular update `PUT /Immunization/{id}` (listed for
+`Immunization` in the [CH VACD CapabilityStatement](https://fhir.ch/ig/ch-vacd/7.0.0-ballot/CapabilityStatement-ch-vacd-api-capstmt-srv.html)
 without an expectation), so that generic FHIR clients need no custom
-operation. It is restricted to this one change: the body is the
-resource as last read, with `status` set to `entered-in-error` and the
-reason in `statusReason`. The FHIR API **MUST NOT** convert the body
-back to openEHR through openFHIR; that round trip is not guaranteed to
-be lossless (e.g. `protocolApplied` is merged on read, and composition
-content without a FHIR mapping would be lost). It only checks the body
-and then changes the stored composition directly.
+operation. One request does exactly one of two things:
+
+- **Correcting content** (e.g. wrong date, vaccine or lot number): the
+  body is the resource as last read with the wrong elements changed.
+- **Marking as `entered-in-error`** (duplicate, never administered,
+  recorded on the wrong patient): the body is the resource as last read
+  with `status` set to `entered-in-error` and the reason in
+  `statusReason`. The entry stays visible, marked as invalid. An entry
+  recorded on the wrong patient is marked this way and recorded anew for
+  the correct patient (which needs that patient's share code); see R11.
+
+Rules:
 
 - Only the organization that **recorded** the entry may correct it —
   through a practitioner or one of its primary systems (M2M). The
   recording organization is stored by the FHIR API at creation time; it
   is not taken from `Immunization.performer`.
-- The body **MUST** match the resource the FHIR API currently returns
-  for `GET /Immunization/{id}`, except `meta`, `text`, `status` and
-  `statusReason`. `status` may only change to `entered-in-error`; it
-  cannot be reset. Any other difference is rejected (`422`).
+- `patient` and the identifiers set by the FHIR API cannot change (a
+  composition belongs to one patient's EHR). `status` may only change to
+  `entered-in-error`, never back, and a marked entry cannot be changed
+  any more. A request that changes content and `status` together, or
+  violates one of these rules, is rejected (`422`).
+- Every correction **MUST** carry a reason in the `X-Provenance` header
+  (FHIR R4, `Provenance.reason`). The FHIR API sets `target` and `agent`
+  itself from the request and the token; client values are ignored.
 - The update **MUST** be version-aware: `If-Match` with the current
   version id; a missing or stale version is rejected (`412`). `PUT`
   never creates a resource (no update-as-create); an unknown id gives
   `403` like any request without access (§8.5).
-- The previous version **MUST** be preserved in storage (CDR
-  versioning: a new version of the affected composition, not a
-  deletion) and available to auditors and operators for
-  investigations; it is not exposed to clients through the API. The
-  correction **MUST** be visible in every read path (`GET /Immunization`
-  and documents built from the CDR such as `$export-document`).
+- The correction is stored as a new version of the affected composition
+  (CDR versioning, not a deletion), committed with the reason and the
+  committer (GLN) in the version audit. Content the request did not
+  change **MUST NOT** be lost: the round trip through openFHIR is not
+  guaranteed to be lossless (e.g. `protocolApplied` is merged on read,
+  and composition content without a FHIR mapping would be lost), so
+  only the changed elements are written.
+- The previous version **MUST** be preserved in storage and available
+  to auditors and operators for investigations; it is not exposed to
+  clients through the API. Every read path (`GET /Immunization` and
+  documents built from the CDR such as `$export-document`) **MUST** show
+  the current version, that the entry was corrected (`meta.versionId`,
+  `meta.lastUpdated`) and the `entered-in-error` status.
 - A correction needs an active consent like any other access (see §14
   for a possible grace period).
 
@@ -826,7 +841,7 @@ registered JWKS, `typ` `JWT`. Payload: `exp` at most 5 minutes after
   Administration Document, which creates immunizations and compositions
   on the server. `Immunization.c` is deliberately not granted (§6.5).
 - `Immunization.u` permits only the correction `PUT /Immunization/{id}`
-  with the rules of §6.5; it does not allow rewriting the resource or
+  with the rules of §6.5; it does not allow changing the patient or
   update-as-create.
 - RFC 9068 names the client `client_id`; the AS may emit `azp` instead.
   The RS treats `azp` as the client id.
@@ -990,9 +1005,10 @@ For `POST /Bundle` (Immunization Administration Document), in addition to
   `AuditEvent`, so the partial state is visible.
 
 For `PUT /Immunization/{id}` (correction): only by the recording
-organization; only `status` → `entered-in-error` and `statusReason`
-change, checked against the current resource; version-aware
-(`If-Match`); active consent required (§6.5).
+organization; either content or `status` → `entered-in-error`, never
+both; `patient`, server-set identifiers and marked entries unchanged;
+reason in `X-Provenance`; version-aware (`If-Match`); active consent
+required (§6.5).
 
 ### 8.8 Response check
 
@@ -1211,7 +1227,7 @@ reviewed.
 | T11 | Someone poses as a parent | Proxy relationship only via onboarding with identity check (§6.6) |
 | T12 | Organization finds out whether someone is registered | No patient search, uniform `403` (§6.4, §8.5) |
 | T13 | Documents in someone else's name | Author check by GLN; performer check for `primarySource = true` (§8.7); historical performers: R9 |
-| T14 | Entry moved to another patient or silently rewritten | Patient of stored resource, immutability except status, versioning (§6.5, §8.7) |
+| T14 | Entry moved to another patient or silently rewritten | Patient of stored resource and fixed `patient`, corrections only by the recording organization with a reason, versioning with CDR audit (§6.5, §8.7) |
 | T15 | Generic or unlisted endpoints used to read or write data (e.g. creating a `RelatedPerson`, reading the audit trail) | Default-deny matrix (§8.4), audit-logger rules (§9.4) |
 | T16 | Implicit patient or directory creation via documents | No upsert, no persistence of Bundle directory entries (§6.4, §8.7) |
 | T17 | CSRF, session fixation, stale sessions | CSRF token + `Origin`, session renewal, logout and back-channel logout (§8.10) |
@@ -1248,6 +1264,7 @@ before real data is used.
 | R8 | Data already read by an organization stays in its primary system after the consent ends. | Inherent to sharing; the organization is responsible for its own system. |
 | R9 | For historical entries (`primarySource = false`) the performer is claimed by the recording organization, not verified. | Needed to transcribe paper booklets; the recording organization is shown next to such entries (§6.5). |
 | R10 | Documents for a visit can only be submitted while the consent is active: late entries, batch submissions after midnight and corrections on a later day need a new share code. | Keeps the consent model simple; see §14. |
+| R11 | An entry recorded on the wrong patient stays visible to that patient and everyone with their consent, marked as `entered-in-error` (§6.5): vaccine, date and performer of a vaccination someone else received. | The `Immunization` carries no identity of the other person; one correction mechanism instead of a separate removal path. Frontends may hide the details of marked entries. |
 
 ---
 
@@ -1274,7 +1291,7 @@ tests are as important as positive ones.
 | AC13 | Representative or patient submits a Bundle or calls `PUT /Immunization/{id}` | `403` |
 | AC14 | Bundle with mixed patients; for a non-existent patient; with an author GLN of another organization; with `primarySource=true` and a foreign performer | `403` / `422`, nothing stored |
 | AC15 | Bundle with `primarySource=false` and a foreign performer, author = caller | `201` |
-| AC16 | Correction `PUT /Immunization/{id}` by the recording organization (practitioner and M2M); by another organization; without an active consent; with another changed element or `status` reset; without or with a stale `If-Match`; on an unknown id | `200`, previous version preserved in storage, status `entered-in-error` shown by `GET /Immunization` and `$export-document`; `403`; `403`; `422`; `412`; `403` |
+| AC16 | Correction `PUT /Immunization/{id}` by the recording organization (practitioner and M2M) correcting content, and marking as `entered-in-error`; by another organization; without an active consent; changing `patient`, content and `status` together, resetting `status` or changing a marked entry; without `X-Provenance` reason; without or with a stale `If-Match`; on an unknown id | `200`, previous version preserved in storage with reason and committer in the CDR audit, unchanged elements (incl. `protocolApplied`) unchanged, correction or status shown by `GET /Immunization` and `$export-document`; `403`; `403`; `422`; `422`; `412`; `403` |
 | AC17 | `DELETE` on any resource; `POST /RelatedPerson`; `GET /Practitioner`; `GET /List`; `PUT /Patient/{id}`; `GET /Patient?name=` | `403` |
 | AC18 | Audit logger unavailable during a read and during a write | `503`, no data returned, nothing changed |
 | AC19 | At the audit logger: `PUT` / `DELETE` on `AuditEvent`; `POST /AuditEvent` with a user token or a token for the FHIR API audience; `GET` / search with any token | `403` / `401` |
@@ -1339,20 +1356,12 @@ tests are as important as positive ones.
    real data is processed? A cantonal body would fall under cantonal data
    protection law (e.g. IDG ZH) instead of the nDSG, and §2.3 must be
    adjusted. Not urgent while only synthetic data is used (A3).
-10. **Entries on the wrong patient:** §6.5 keeps a corrected entry
-    visible, which would show another person's data to the patient and
-    everyone with their consent. Should such entries instead be removed
-    from the record (openEHR logical delete via a contribution with
-    `change_type = deleted`; `GET` → `410 Gone`, left out of search and
-    documents)? If so, how does a client signal this case, since the
-    correction `PUT` sets the same `status` for both cases (e.g. a
-    dedicated `statusReason` code, or `DELETE`, which AC17 currently
-    forbids)?
-11. **Storing the correction in openEHR:** the FHIRconnect mapping fixes
-    `status = completed`, and the openEHR template has no element for
-    `entered-in-error`. Which element should carry the marker and the
-    reason, and who decides on the template change (CH VACD modelling
-    group)? Until then, corrections cannot be stored as required by §6.5.
+10. **Storing `entered-in-error` in openEHR:** the FHIRconnect mapping
+    fixes `status = completed`, and the openEHR template has no element
+    for `entered-in-error`. Which element should carry the marker and
+    the reason, and who decides on the template change (CH VACD
+    modelling group)? Until then, entries cannot be marked as required
+    by §6.5; content corrections are not affected.
 
 ---
 
