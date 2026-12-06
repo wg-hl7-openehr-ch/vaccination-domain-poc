@@ -556,7 +556,7 @@ practitioner, and the platform records which organization entered them
 entries with `primarySource = false`, so readers can tell a transcribed
 entry from a first-hand one.
 
-**Corrections.** Entries are never removed from the record. Corrections
+**Corrections.** Entries are never deleted permanently. Corrections
 use the regular update `PUT /Immunization/{id}` (listed for
 `Immunization` in the [CH VACD CapabilityStatement](https://fhir.ch/ig/ch-vacd/7.0.0-ballot/CapabilityStatement-ch-vacd-api-capstmt-srv.html)
 without an expectation), so that generic FHIR clients need no custom
@@ -567,9 +567,12 @@ operation. One request does exactly one of two things:
 - **Marking as `entered-in-error`** (duplicate, never administered,
   recorded on the wrong patient): the body is the resource as last read
   with `status` set to `entered-in-error` and the reason in
-  `statusReason`. The entry stays visible, marked as invalid. An entry
-  recorded on the wrong patient is marked this way and recorded anew for
-  the correct patient (which needs that patient's share code); see R11.
+  `statusReason.text`. The marked entry is withdrawn from the vaccination
+  record: practitioners and systems still see it, marked and with the
+  reason, but the patient and their representatives no longer do. An
+  entry recorded on the wrong patient is marked this way and recorded
+  anew for the correct patient (which needs that patient's share code);
+  see R11.
 
 Rules:
 
@@ -580,28 +583,53 @@ Rules:
 - `patient` and the identifiers set by the FHIR API cannot change (a
   composition belongs to one patient's EHR). `status` may only change to
   `entered-in-error`, never back, and a marked entry cannot be changed
-  any more. A request that changes content and `status` together, or
-  violates one of these rules, is rejected (`422`).
-- Every correction **MUST** carry a reason in the `X-Provenance` header
-  (FHIR R4, `Provenance.reason`). The FHIR API sets `target` and `agent`
-  itself from the request and the token; client values are ignored.
+  any more. A marking takes only the reason from the body; every other
+  element of the marked entry is taken from the stored entry, so other
+  differences in the body have no effect. A request that violates one of
+  these rules is rejected (`422`).
+- Every correction **MUST** carry a reason: a content correction in the
+  `X-Provenance` header (FHIR R4, `Provenance.reason`), a marking in
+  `statusReason.text`. For a marking without `X-Provenance`, the FHIR API
+  builds the `Provenance` from that reason. The FHIR API sets `target`
+  and `agent` itself from the request and the token; client values are
+  ignored.
 - The update **MUST** be version-aware: `If-Match` with the current
   version id; a missing or stale version is rejected (`412`). `PUT`
   never creates a resource (no update-as-create); an unknown id gives
   `403` like any request without access (§8.5).
-- The correction is stored as a new version of the affected composition
-  (CDR versioning, not a deletion), committed with the reason and the
-  committer (GLN) in the version audit. Content the request did not
-  change **MUST NOT** be lost: the round trip through openFHIR is not
-  guaranteed to be lossless (e.g. `protocolApplied` is merged on read,
-  and composition content without a FHIR mapping would be lost), so
-  only the changed elements are written.
-- The previous version **MUST** be preserved in storage and available
-  to auditors and operators for investigations; it is not exposed to
-  clients through the API. Every read path (`GET /Immunization` and
-  documents built from the CDR such as `$export-document`) **MUST** show
-  the current version, that the entry was corrected (`meta.versionId`,
-  `meta.lastUpdated`) and the `entered-in-error` status.
+- A content correction is stored as a new version of the affected
+  composition. Content the request did not change **MUST NOT** be lost:
+  the round trip through openFHIR is not guaranteed to be lossless (e.g.
+  `protocolApplied` is merged on read, and composition content without
+  a FHIR mapping would be lost), so only the changed elements are
+  written.
+- A marking is stored as an openEHR **logical delete**: the CDR writes a
+  version of the composition with change type `deleted`, so AQL and
+  reads of the latest version no longer return it. The FHIR API keeps a
+  snapshot of the marked entry (status, reason, the version of the
+  deletion) and serves it from there; the openEHR template needs no
+  element for `entered-in-error`. The FHIR API writes the snapshot before
+  the deletion, so a failed deletion leaves the entry unchanged.
+- The reason and the committer (GLN) belong in the CDR version audit of
+  both kinds of correction. This is not done yet; see §14, question 10.
+- Earlier versions **MUST** be preserved in storage and available to
+  auditors and operators for investigations; they are not exposed to
+  clients through the API.
+- Read paths:
+  - `GET /Immunization` **MUST** show the current version and that the
+    entry was corrected (`meta.versionId`, `meta.lastUpdated`). For
+    practitioners and systems it includes marked entries with status and
+    reason; `status` can be used as a search parameter.
+  - For consumers (S1, S6) marked entries do not exist: they are left
+    out of search results, and reading one gives `403` like an unknown
+    id (§8.5).
+  - Documents built from the CDR such as `$export-document` show
+    corrected entries at their current version and leave marked entries
+    out, for every caller.
+  - A composition deleted in the CDR whose entry the FHIR API has not
+    marked (e.g. the snapshot was lost after the deletion) **MUST NOT**
+    be shown as valid: it is left out of search results, and reading it
+    gives `410`.
 - A correction needs an active consent like any other access (see §14
   for a possible grace period).
 
@@ -1005,10 +1033,11 @@ For `POST /Bundle` (Immunization Administration Document), in addition to
   `AuditEvent`, so the partial state is visible.
 
 For `PUT /Immunization/{id}` (correction): only by the recording
-organization; either content or `status` → `entered-in-error`, never
-both; `patient`, server-set identifiers and marked entries unchanged;
-reason in `X-Provenance`; version-aware (`If-Match`); active consent
-required (§6.5).
+organization; either content, or `status` → `entered-in-error` with the
+reason in `statusReason.text` (all other elements taken from the stored
+entry); `patient`, server-set identifiers and marked entries unchanged;
+reason of a content correction in `X-Provenance`; version-aware
+(`If-Match`); active consent required (§6.5).
 
 ### 8.8 Response check
 
@@ -1264,7 +1293,7 @@ before real data is used.
 | R8 | Data already read by an organization stays in its primary system after the consent ends. | Inherent to sharing; the organization is responsible for its own system. |
 | R9 | For historical entries (`primarySource = false`) the performer is claimed by the recording organization, not verified. | Needed to transcribe paper booklets; the recording organization is shown next to such entries (§6.5). |
 | R10 | Documents for a visit can only be submitted while the consent is active: late entries, batch submissions after midnight and corrections on a later day need a new share code. | Keeps the consent model simple; see §14. |
-| R11 | An entry recorded on the wrong patient stays visible to that patient and everyone with their consent, marked as `entered-in-error` (§6.5): vaccine, date and performer of a vaccination someone else received. | The `Immunization` carries no identity of the other person; one correction mechanism instead of a separate removal path. Frontends may hide the details of marked entries. |
+| R11 | An entry recorded on the wrong patient stays readable, once marked as `entered-in-error` (§6.5), for every practitioner and system with that patient's consent: vaccine, date and performer of a vaccination someone else received. The patient no longer sees it, and the vaccination record leaves it out. | The `Immunization` carries no identity of the other person; practitioners need to see that and why an entry was withdrawn; one marking mechanism for every kind of error. |
 
 ---
 
@@ -1291,7 +1320,7 @@ tests are as important as positive ones.
 | AC13 | Representative or patient submits a Bundle or calls `PUT /Immunization/{id}` | `403` |
 | AC14 | Bundle with mixed patients; for a non-existent patient; with an author GLN of another organization; with `primarySource=true` and a foreign performer | `403` / `422`, nothing stored |
 | AC15 | Bundle with `primarySource=false` and a foreign performer, author = caller | `201` |
-| AC16 | Correction `PUT /Immunization/{id}` by the recording organization (practitioner and M2M) correcting content, and marking as `entered-in-error`; by another organization; without an active consent; changing `patient`, content and `status` together, resetting `status` or changing a marked entry; without `X-Provenance` reason; without or with a stale `If-Match`; on an unknown id | `200`, previous version preserved in storage with reason and committer in the CDR audit, unchanged elements (incl. `protocolApplied`) unchanged, correction or status shown by `GET /Immunization` and `$export-document`; `403`; `403`; `422`; `422`; `412`; `403` |
+| AC16 | Correction `PUT /Immunization/{id}` by the recording organization (practitioner and M2M) correcting content, and marking as `entered-in-error`; by another organization; without an active consent; changing `patient` or an identifier, resetting `status` or changing a marked entry; a content correction without `X-Provenance` reason, a marking without `statusReason.text`; without or with a stale `If-Match`; on an unknown id | `200`, earlier versions preserved in storage, unchanged elements (incl. `protocolApplied`) unchanged; a corrected entry shown at its new version by `GET /Immunization` and `$export-document`; a marked entry shown with status and reason by `GET /Immunization` to practitioners and systems, left out of `$export-document` and of consumer reads; `403`; `403`; `422`; `422`; `412`; `403` |
 | AC17 | `DELETE` on any resource; `POST /RelatedPerson`; `GET /Practitioner`; `GET /List`; `PUT /Patient/{id}`; `GET /Patient?name=` | `403` |
 | AC18 | Audit logger unavailable during a read and during a write | `503`, no data returned, nothing changed |
 | AC19 | At the audit logger: `PUT` / `DELETE` on `AuditEvent`; `POST /AuditEvent` with a user token or a token for the FHIR API audience; `GET` / search with any token | `403` / `401` |
@@ -1356,12 +1385,15 @@ tests are as important as positive ones.
    real data is processed? A cantonal body would fall under cantonal data
    protection law (e.g. IDG ZH) instead of the nDSG, and §2.3 must be
    adjusted. Not urgent while only synthetic data is used (A3).
-10. **Storing `entered-in-error` in openEHR:** the FHIRconnect mapping
-    fixes `status = completed`, and the openEHR template has no element
-    for `entered-in-error`. Which element should carry the marker and
-    the reason, and who decides on the template change (CH VACD
-    modelling group)? Until then, entries cannot be marked as required
-    by §6.5; content corrections are not affected.
+10. **Reason and committer in the CDR audit:** content corrections and
+    markings (§6.5) are committed by EHRbase with the technical user
+    and an empty description; EHRbase 2.31 ignores the
+    `openEHR-AUDIT_DETAILS` header (implementation notes §3.7). Writing
+    through `POST /ehr/{ehr_id}/contribution` would store both. Until
+    then the reason is kept only in the FHIR API (`Provenance`, artefact
+    log). Should corrections and markings be written as contributions,
+    and is the practitioner's GLN required as committer, or is the
+    organization enough for primary systems (M2M)?
 
 ---
 

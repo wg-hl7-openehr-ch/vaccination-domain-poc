@@ -299,12 +299,38 @@ business layer, not only in interceptors.
 EHRbase 2.31 accepts the `openEHR-AUDIT_DETAILS` header on the
 composition endpoints but ignores it: the controller does not pass it
 on, and `DELETE` and `POST` with the header store no description and
-only the technical user as committer. Write corrections via
-`POST /ehr/{ehr_id}/contribution` with `commit_audit.description` (the
-reason) and `commit_audit.committer` (name and GLN in `external_ref`).
-`commit_audit` and the contribution `audit` both need `system_id`;
-`lifecycle_state` is ignored (always `complete`). A stale
-`preceding_version_uid` gives `409`.
+only the technical user as committer. To store the reason and the
+committer (§14, question 10), corrections and markings would have to be
+written via `POST /ehr/{ehr_id}/contribution` with
+`commit_audit.description` (the reason) and `commit_audit.committer`
+(name and GLN in `external_ref`). `commit_audit` and the contribution
+`audit` both need `system_id`; `lifecycle_state` is ignored (always
+`complete`). A stale `preceding_version_uid` gives `409`.
+
+### 3.8 Marking as entered-in-error (§6.5)
+
+Observed against the local EHRbase 2.31:
+
+- `DELETE /ehr/{ehr_id}/composition/{version_uid}` with the latest
+  version uid answers `204` and writes version n+1 with change type
+  `deleted`. Its `ETag` is the **deleted** version uid, not the new one,
+  so the FHIR API computes the version of the deletion as n+1 itself.
+- A stale version uid gives `409`, a composition that is deleted already
+  `404`; both mean "changed since read" and become `412` at the FHIR
+  API.
+- Afterwards a read of the latest version answers `204` without body or
+  `ETag`; earlier versions stay readable by their version uid. AQL no
+  longer returns the composition, so `$export-document` leaves it out
+  without any change; `revision_history` ends with `deleted`.
+
+The FHIR API keeps the snapshot of the marked entry as the stored JSON of
+the resource and serves `GET` and search from it without asking EHRbase.
+It writes the snapshot, the artefacts and the `Provenance`, flushes, and
+deletes the composition as the last step of the transaction: an EHRbase
+failure rolls the local changes back, while the deletion cannot be
+rolled back by the FHIR API. If the deletion succeeds but the commit
+fails, the entry is left out of search and reads give `410` (§6.5); it
+is not healed automatically.
 
 ---
 
@@ -326,6 +352,10 @@ reason) and `commit_audit.committer` (name and GLN in `external_ref`).
   stores the session *in the cookie* (signed, not encrypted) — it must not
   hold tokens.
 - CSRF: double-submit token or synchronizer token plus `Origin` check.
+- Until the FHIR API enforces caller types (§8.3), the consumer BFF
+  itself keeps only `completed` Immunizations, so marked entries never
+  reach the patient (§6.5). With enforcement in place, this filter stays
+  as a second line.
 
 ---
 
