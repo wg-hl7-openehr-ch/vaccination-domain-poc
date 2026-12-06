@@ -15,6 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import ch.bff.producer.exception.ValidationException;
 import ch.bff.producer.provider.models.ImmunizationCreateDto;
+import ch.bff.producer.provider.models.ImmunizationEnteredInErrorDto;
 import ch.bff.producer.provider.models.ImmunizationUpdateDto;
 import ch.bff.producer.provider.models.ImportDto;
 import ch.bff.producer.provider.models.VaccinationDto;
@@ -45,6 +46,14 @@ public class ImmunizationProvider {
 			@RequestBody ImmunizationUpdateDto updateDto) {
 
 		var result = immunizationService.updateImmunization(personId, id, updateDto);
+		return ResponseEntity.ok(result);
+	}
+
+	@PostMapping("/{id}/entered-in-error")
+	public ResponseEntity<VaccinationDto> markImmunizationEnteredInError(@PathVariable String id,
+			@RequestParam String personId, @RequestBody ImmunizationEnteredInErrorDto enteredInErrorDto) {
+
+		var result = immunizationService.markImmunizationEnteredInError(personId, id, enteredInErrorDto);
 		return ResponseEntity.ok(result);
 	}
 

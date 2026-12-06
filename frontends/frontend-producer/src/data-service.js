@@ -110,6 +110,25 @@ async function updateImmunization(personId, immunizationId, data) {
   return res.json();
 }
 
+async function markImmunizationEnteredInError(personId, immunizationId, data) {
+  const url = '/api/bff-producer/immunizations/' + encodeURIComponent(immunizationId) + '/entered-in-error?personId=' + encodeURIComponent(personId);
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders(),
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    const err = new Error(body?.message || 'Fehler beim Markieren als Fehler');
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
 async function createPatient(data) {
   const res = await fetch('/api/bff-producer/patients', {
     method: 'POST',
@@ -175,6 +194,8 @@ function transformVaccination(apiImm) {
     version: apiImm.version || null,
     lastUpdated: apiImm.lastUpdated || null,
     corrected: !!apiImm.corrected,
+    enteredInError: !!apiImm.enteredInError,
+    enteredInErrorReason: apiImm.enteredInErrorReason || null,
     administeredDose: apiImm.administeredDose || null,
     vaccineSystem: apiImm.vaccineSystem || '',
   };
@@ -228,6 +249,7 @@ window.DataService = {
   fetchVaccinations,
   createImmunization,
   updateImmunization,
+  markImmunizationEnteredInError,
   fetchVaccineCodes,
   importVaccinations,
   exportVaccinationRecord,

@@ -19,6 +19,7 @@ Nginx-Route: `/api/bff-producer/*` → `bff-producer-server:9112`
 | GET | `/vaccinations?personId=` | Impfungen eines Patienten abrufen | `VaccinationDto[]` → [vaccination.yaml](producer-api/vaccination.yaml) |
 | POST | `/immunizations?personId=` | Neue Impfung erfassen (Body: `ImmunizationCreateDto`) | [immunization.yaml](producer-api/immunization.yaml) |
 | PUT | `/immunizations/{id}?personId=` | Impfung korrigieren (Body: `ImmunizationUpdateDto`) | [immunization.yaml](producer-api/immunization.yaml) |
+| POST | `/immunizations/{id}/entered-in-error?personId=` | Impfung als Fehler markieren, endgültig (Body: `ImmunizationEnteredInErrorDto`) | [immunization.yaml](producer-api/immunization.yaml) |
 
 Felder und Typen sind in den verlinkten OpenAPI-Spezifikationen definiert.
 

@@ -44,6 +44,8 @@ public interface VaccinationsMapper {
 	@Mapping(target = "version", expression = "java(immunization.getMeta().getVersionId())")
 	@Mapping(target = "lastUpdated", expression = "java(lastUpdated(immunization))")
 	@Mapping(target = "corrected", expression = "java(corrected(immunization))")
+	@Mapping(target = "enteredInError", expression = "java(enteredInError(immunization))")
+	@Mapping(target = "enteredInErrorReason", expression = "java(enteredInErrorReason(immunization))")
 	VaccinationDto toVaccinationDto(Immunization immunization);
 
 	@Named("vaccineName")
@@ -106,12 +108,24 @@ public interface VaccinationsMapper {
 		return lastUpdated != null ? lastUpdated.toInstant() : null;
 	}
 
+	/** A marked entry has a version of its own, but it is not a correction. */
 	default boolean corrected(Immunization immunization) {
+		if (enteredInError(immunization)) {
+			return false;
+		}
 		try {
 			return Integer.parseInt(immunization.getMeta().getVersionId()) > 1;
 		} catch (NumberFormatException e) {
 			return false;
 		}
+	}
+
+	default boolean enteredInError(Immunization immunization) {
+		return immunization.getStatus() == Immunization.ImmunizationStatus.ENTEREDINERROR;
+	}
+
+	default String enteredInErrorReason(Immunization immunization) {
+		return enteredInError(immunization) ? immunization.getStatusReason().getText() : null;
 	}
 
 	default AdministeredDose administeredDose(Immunization immunization) {

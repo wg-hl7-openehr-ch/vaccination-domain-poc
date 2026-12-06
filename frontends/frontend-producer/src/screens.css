@@ -598,7 +598,35 @@
 }
 .vax-entry-doc { color: var(--text-2); font-weight: 500; }
 .vax-entry-gln { font-size: 10.5px; margin-top: 2px; }
-.vax-entry-edit { margin-top: 8px; }
+.vax-entry-actions { margin-top: 8px; display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* Als Fehler markierter Eintrag: bleibt sichtbar, aber erkennbar zurückgezogen */
+.vax-entry.is-withdrawn .vax-tl-dot { border-color: var(--text-3); background: var(--surface-2); }
+.vax-entry.is-withdrawn .vax-entry-card { background: var(--surface-2); border-style: dashed; }
+.vax-entry.is-withdrawn .vax-entry-card:hover { box-shadow: none; }
+.vax-entry.is-withdrawn .vax-vaccine,
+.vax-entry.is-withdrawn .vax-entry-meta-row { color: var(--text-3); text-decoration: line-through; }
+.vax-entry.is-withdrawn .vax-entry-meta-row b { color: var(--text-3); }
+.vax-entry-withdrawn-reason { margin-top: 6px; font-size: 12.5px; color: var(--danger); }
+
+.btn-danger { background: var(--danger); color: white; border-color: var(--danger); }
+.btn-danger:hover { filter: brightness(0.92); }
+.btn-danger-ghost { color: var(--danger); }
+.btn-danger-ghost:hover { background: var(--danger-50); border-color: var(--danger); }
+
+.entered-in-error-warn {
+  padding: 10px 12px;
+  background: var(--danger-50);
+  border: 1px solid var(--danger);
+  border-radius: var(--r-md);
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.5;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.entered-in-error-warn svg { flex-shrink: 0; margin-top: 2px; }
 
 
 /* ====================== SCREEN 3: FORM SHEET ====================== */

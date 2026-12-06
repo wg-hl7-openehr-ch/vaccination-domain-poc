@@ -1,6 +1,7 @@
 package ch.bff.producer.services.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -9,6 +10,9 @@ import java.time.LocalDate;
 import java.util.List;
 
 import org.hl7.fhir.r4.model.Bundle;
+import org.hl7.fhir.r4.model.CodeableConcept;
+import org.hl7.fhir.r4.model.Coding;
+import org.hl7.fhir.r4.model.DateTimeType;
 import org.hl7.fhir.r4.model.Immunization;
 import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Patient;
@@ -142,6 +146,84 @@ class VaccinationsReadServiceImplTest {
 		assertTrue(result.isEmpty());
 	}
 
+	// ---- entries marked as entered in error ----
+
+	private static Immunization marked(String id, String reason) {
+		var imm = new Immunization();
+		imm.setId(id);
+		imm.setStatus(Immunization.ImmunizationStatus.ENTEREDINERROR);
+		imm.getStatusReason().setText(reason);
+		imm.getMeta().setVersionId("3");
+		imm.setVaccineCode(new CodeableConcept().addCoding(
+				new Coding("http://fhir.ch/ig/ch-vacd/CodeSystem/ch-vacd-swissmedic-cs", "681", "Boostrix Polio")));
+		imm.setOccurrence(new DateTimeType("2026-05-28T00:00:00+00:00"));
+		return imm;
+	}
+
+	@Test
+	void getVaccinationList_appendsTheEntriesMarkedAsEnteredInError() {
+		fhirClient.enteredInErrorToReturn.addEntry().setResource(marked("m1", "Falscher Patient gewählt"));
+
+		var result = service.getVaccinationList("test-patient");
+
+		assertEquals(List.of("7-2-Immunization", "7-5-Immunization", "m1"),
+				result.stream().map(VaccinationDto::id).toList());
+		var marked = result.get(2);
+		assertTrue(marked.enteredInError());
+		assertEquals("Falscher Patient gewählt", marked.enteredInErrorReason());
+		assertFalse(marked.corrected());
+		assertFalse(result.get(0).enteredInError());
+		assertNull(result.get(0).enteredInErrorReason());
+		assertEquals("test-patient", fhirClient.searchedPatient);
+		assertEquals("entered-in-error", fhirClient.searchedStatus);
+	}
+
+	@Test
+	void getVaccinationList_entryInBothLists_isListedOnce() {
+		fhirClient.enteredInErrorToReturn.addEntry().setResource(marked("7-2-Immunization", "doppelt"));
+		fhirClient.enteredInErrorToReturn.addEntry().setResource(marked("m1", "Grund"));
+		fhirClient.enteredInErrorToReturn.addEntry().setResource(marked("m1", "Grund"));
+
+		var result = service.getVaccinationList("test-patient");
+
+		assertEquals(List.of("7-2-Immunization", "7-5-Immunization", "m1"),
+				result.stream().map(VaccinationDto::id).toList());
+		assertFalse(result.get(0).enteredInError());
+	}
+
+	@Test
+	void getVaccinationList_searchForMarkedEntriesFails_keepsTheRecordedOnes() {
+		fhirClient.searchError = new IllegalStateException("FHIR server not reachable");
+
+		var result = service.getVaccinationList("test-patient");
+
+		assertEquals(List.of("7-2-Immunization", "7-5-Immunization"),
+				result.stream().map(VaccinationDto::id).toList());
+	}
+
+	@Test
+	void getVaccinationList_markedEntryThatCannotBeMapped_isLeftOut() {
+		var unmappable = marked("m1", "Grund");
+		unmappable.setVaccineCode(null);
+		fhirClient.enteredInErrorToReturn.addEntry().setResource(unmappable);
+		fhirClient.enteredInErrorToReturn.addEntry().setResource(marked("m2", "Grund"));
+
+		var result = service.getVaccinationList("test-patient");
+
+		assertEquals(List.of("7-2-Immunization", "7-5-Immunization", "m2"),
+				result.stream().map(VaccinationDto::id).toList());
+	}
+
+	@Test
+	void getVaccinationList_allEntriesMarked_listsOnlyTheMarkedOnes() {
+		fhirClient.bundleToReturn = new Bundle();
+		fhirClient.enteredInErrorToReturn.addEntry().setResource(marked("m1", "Grund"));
+
+		var result = service.getVaccinationList("test-patient");
+
+		assertEquals(List.of("m1"), result.stream().map(VaccinationDto::id).toList());
+	}
+
 	// ---- helpers ----
 
 	private VaccinationDto findByIdPart(List<VaccinationDto> list, String idPart) {
@@ -153,6 +235,10 @@ class VaccinationsReadServiceImplTest {
 	private static class FhirClientStub implements FhirClient {
 
 		Bundle bundleToReturn;
+		Bundle enteredInErrorToReturn = new Bundle();
+		RuntimeException searchError;
+		String searchedPatient;
+		String searchedStatus;
 
 		@Override
 		public Bundle getPatient() {
@@ -185,6 +271,15 @@ class VaccinationsReadServiceImplTest {
 		public Bundle getPatientLogEntries(String personId) {
 			// TODO Auto-generated method stub
 			return null;
+		}
+
+		@Override
+		public Bundle searchImmunizations(String patient, String status) {
+			searchedPatient = patient;
+			searchedStatus = status;
+			if (searchError != null)
+				throw searchError;
+			return enteredInErrorToReturn;
 		}
 
 		@Override

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
 import ch.hl7.vacd.api.domain.CompositionVersion;
 import ch.hl7.vacd.api.domain.FlatComposition;
+import ch.hl7.vacd.api.exceptions.CompositionDeletedException;
 
 public interface EhrbaseClient {
 
@@ -50,6 +51,7 @@ public interface EhrbaseClient {
 	 *
 	 * @param versionedObjectUid the composition uid without system id and version
 	 * @return the FLAT JSON and the version uid it was read from
+	 * @throws CompositionDeletedException if the latest version is a deletion
 	 */
 	FlatComposition getLatestCompositionFlat(String ehrId, String versionedObjectUid);
 
@@ -62,6 +64,22 @@ public interface EhrbaseClient {
 	 *                                     version
 	 */
 	String updateCompositionFlat(String ehrId, String precedingVersionUid, String flatBody, String templateId);
+
+	/**
+	 * Deletes a Composition logically: EHRbase writes a version that marks it as
+	 * deleted, the version after precedingVersionUid. Earlier versions stay
+	 * readable by their version uid; AQL and reads of the latest version no longer
+	 * return it.
+	 * <p>
+	 * Nothing is returned on purpose: the ETag of EHRbase's answer is the deleted
+	 * version, not the version that marks the deletion.
+	 *
+	 * @param precedingVersionUid the version uid to delete; must be the latest
+	 * @throws PreconditionFailedException if precedingVersionUid is not the latest
+	 *                                     version or the Composition is deleted
+	 *                                     already
+	 */
+	void deleteComposition(String ehrId, String precedingVersionUid);
 
 	/**
 	 * Latest version and commit time of one immunization administration

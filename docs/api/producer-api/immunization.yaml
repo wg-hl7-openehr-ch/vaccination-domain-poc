@@ -173,3 +173,20 @@ components:
       required:
         - version
         - reason
+
+    ImmunizationEnteredInErrorDto:
+      type: object
+      description: Markierung eines Impfeintrags als Fehler (POST /immunizations/{id}/entered-in-error?personId=). Der Eintrag wird nicht gelöscht, bleibt für die erfassende Seite mit dem Grund sichtbar und erscheint nicht mehr im Impfausweis. Die Markierung ist endgültig. Die Antwort ist der markierte Eintrag als VaccinationDto (vaccination.yaml) mit enteredInError = true. Ist die Version veraltet, antwortet der Dienst mit 409; ist der Eintrag unbekannt oder gehört er einer anderen Person, mit 404; ist er bereits markiert, mit 400.
+      properties:
+        version:
+          type: string
+          example: "2"
+          description: Version des Eintrags, wie sie beim Lesen geliefert wurde (VaccinationDto.version)
+        reason:
+          type: string
+          maxLength: 500
+          example: "Falscher Patient gewählt"
+          description: Grund der Markierung als Fehler
+      required:
+        - version
+        - reason

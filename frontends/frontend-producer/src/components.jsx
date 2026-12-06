@@ -235,4 +235,105 @@ function PatientAvatar({ patient, size = 32 }) {
 
 }
 
-Object.assign(window, { Icon, formatDate, calcAge, normalizeAhv, formatAhv, initials, TopBar, PatientAvatar });
+/* ---------------- Mark as entered in error ---------------- */
+
+const ENTERED_IN_ERROR_REASON_MAX = 500;
+
+function EnteredInErrorDialog({ patient, record, onCancel, onMarked, onStale }) {
+  const [reason, setReason] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState(null);
+  const [staleError, setStaleError] = useState(null);
+
+  const reasonMissing = reason.trim() === "";
+  const canSubmit = !reasonMissing && !staleError && !submitting;
+
+  const submit = async () => {
+    setTouched(true);
+    if (!canSubmit) return;
+    setSubmitting(true);
+    setServerError(null);
+    try {
+      const marked = await DataService.markImmunizationEnteredInError(patient.id, record.id, {
+        version: record.version,
+        reason: reason.trim(),
+      });
+      onMarked(DataService.transformVaccination(marked));
+    } catch (err) {
+      console.error('Fehler beim Markieren als Fehler:', err);
+      if (err.status === 409) {
+        // inzwischen von jemand anderem geändert: Liste neu laden, dieser Stand ist nicht mehr markierbar
+        setStaleError(err.message);
+        onStale();
+      } else {
+        setServerError(err.status ? err.message : 'Fehler beim Markieren als Fehler');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="sheet-backdrop" onClick={onCancel}>
+      <aside className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Impfung als Fehler markieren">
+        <header className="sheet-head">
+          <div>
+            <div className="sheet-eyebrow">Als Fehler markieren</div>
+            <h2 className="sheet-title">{record.vaccine} · {formatDate(record.date, { short: true })}</h2>
+            <div className="sheet-sub">
+              {patient.lastName}, {patient.firstName}
+              <span className="muted"> · Charge {record.batch || "—"}</span>
+            </div>
+          </div>
+          <button className="btn-icon btn-ghost" onClick={onCancel} aria-label="Schliessen">
+            <Icon.Close />
+          </button>
+        </header>
+
+        <div className="sheet-body">
+          <div className="entered-in-error-warn">
+            <Icon.Alert />
+            <span>
+              Die Markierung kann <b>nicht rückgängig gemacht</b> werden. Der Eintrag bleibt hier mit dem Grund sichtbar,
+              kann aber nicht mehr bearbeitet werden und erscheint nicht mehr im Impfausweis der Patientin oder des Patienten.
+            </span>
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="entered-in-error-reason">
+              Grund der Markierung<span className="req">*</span>
+            </label>
+            <textarea
+              id="entered-in-error-reason"
+              className="textarea"
+              maxLength={ENTERED_IN_ERROR_REASON_MAX}
+              placeholder="z. B. Impfung beim falschen Patienten erfasst"
+              value={reason}
+              disabled={!!staleError}
+              onChange={(e) => setReason(e.target.value)}
+              onBlur={() => setTouched(true)} />
+            {touched && reasonMissing
+              ? <div className="field-error">Pflichtfeld</div>
+              : <div className="field-hint">Wird zusammen mit der Markierung gespeichert. {reason.length} / {ENTERED_IN_ERROR_REASON_MAX} Zeichen</div>}
+          </div>
+        </div>
+
+        <footer className="sheet-foot">
+          <div className="foot-left">
+            {serverError && <span className="foot-error"><Icon.Alert /> {serverError}</span>}
+            {staleError && <span className="foot-error"><Icon.Alert /> {staleError}</span>}
+          </div>
+          <div className="foot-right">
+            <button className="btn" onClick={onCancel} disabled={submitting}>{staleError ? 'Schliessen' : 'Abbrechen'}</button>
+            <button className="btn btn-danger" onClick={submit} disabled={!canSubmit} style={!canSubmit ? { opacity: 0.5 } : null}>
+              {submitting ? 'Markiert …' : 'Endgültig als Fehler markieren'}
+            </button>
+          </div>
+        </footer>
+      </aside>
+    </div>);
+
+}
+
+Object.assign(window, { Icon, formatDate, calcAge, normalizeAhv, formatAhv, initials, TopBar, PatientAvatar, EnteredInErrorDialog });

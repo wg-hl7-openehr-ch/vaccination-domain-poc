@@ -110,8 +110,9 @@ async def _get_patient(patient_id: str) -> dict[str, Any]:
 
 
 async def _get_immunizations(patient_id: str) -> list[dict[str, Any]]:
-    # The CH VACD ImmunizationProvider ignores the `patient` search param and
-    # always returns the whole store, so we filter client-side on patient.reference.
+    # The search returns every Immunization of the patient, including those
+    # marked as entered-in-error. The consumer only ever sees completed ones;
+    # the patient check guards against a server that ignores the parameter.
     r = await fhir.get(
         f"{FHIR_BASE}/Immunization",
         params={"patient": patient_id, "_count": "1000"},
@@ -127,6 +128,7 @@ async def _get_immunizations(patient_id: str) -> list[dict[str, Any]]:
         for e in (r.json().get("entry") or [])
         if (res := e.get("resource"))
         and (res.get("patient") or {}).get("reference") == wanted
+        and res.get("status") == "completed"
     ]
 
 

@@ -48,6 +48,7 @@ import ch.bff.producer.exception.ValidationException;
 import ch.bff.producer.mapstruct.VaccinationsMapper;
 import ch.bff.producer.provider.models.AdministeredDose;
 import ch.bff.producer.provider.models.ImmunizationCreateDto;
+import ch.bff.producer.provider.models.ImmunizationEnteredInErrorDto;
 import ch.bff.producer.provider.models.ImmunizationUpdateDto;
 import ch.bff.producer.provider.models.RouteOfAdministration;
 import ch.bff.producer.provider.models.VaccinationReason;
@@ -519,6 +520,99 @@ class ImmunizationAdministrationServiceImplTest {
 				() -> new ImmunizationUpdateDto("8", "Grund", null, null, null, null, null, null, 0));
 	}
 
+	// ---- marking as entered in error ----
+
+	private static final String MARKING_REASON = "Falscher Patient gewählt, «Rückfrage» bei Dr. Müller";
+
+	@Test
+	void markImmunizationEnteredInError_putsTheImmunizationAsRead_withStatusAndReason() throws Exception {
+		fhirClient.immunizationToReturn = storedImmunization();
+
+		service.markImmunizationEnteredInError(STORED_PATIENT_ID, STORED_IMMUNIZATION_ID,
+				new ImmunizationEnteredInErrorDto("8", MARKING_REASON));
+
+		assertEquals(STORED_IMMUNIZATION_ID, fhirClient.putId);
+		var put = MAPPER.readTree(FHIR_CTX.newJsonParser().encodeResourceToString(fhirClient.putImmunization));
+		assertEquals("entered-in-error", put.get("status").asText());
+		assertEquals(MARKING_REASON, put.get("statusReason").get("text").asText());
+
+		var expected = (com.fasterxml.jackson.databind.node.ObjectNode) MAPPER
+				.readTree(FHIR_CTX.newJsonParser().encodeResourceToString(storedImmunization()));
+		expected.set("status", put.get("status"));
+		expected.set("statusReason", put.get("statusReason"));
+		assertEquals(expected, put);
+	}
+
+	@Test
+	void markImmunizationEnteredInError_sendsVersionAsIfMatchAndReasonAsProvenance() {
+		fhirClient.immunizationToReturn = storedImmunization();
+
+		service.markImmunizationEnteredInError(STORED_PATIENT_ID, STORED_IMMUNIZATION_ID,
+				new ImmunizationEnteredInErrorDto("8", MARKING_REASON));
+
+		assertEquals("W/\"8\"", fhirClient.putIfMatch);
+		assertTrue(fhirClient.putProvenance.chars().allMatch(c -> c >= 32 && c <= 126), fhirClient.putProvenance);
+		var provenance = FHIR_CTX.newJsonParser().parseResource(Provenance.class, fhirClient.putProvenance);
+		assertEquals(MARKING_REASON, provenance.getReasonFirstRep().getText());
+	}
+
+	@Test
+	void markImmunizationEnteredInError_returnsTheMarkedEntry() {
+		fhirClient.immunizationToReturn = storedImmunization();
+
+		var result = service.markImmunizationEnteredInError(STORED_PATIENT_ID, STORED_IMMUNIZATION_ID,
+				new ImmunizationEnteredInErrorDto("8", MARKING_REASON));
+
+		assertEquals(STORED_IMMUNIZATION_ID, result.id());
+		assertEquals("9", result.version());
+		assertTrue(result.enteredInError());
+		assertEquals(MARKING_REASON, result.enteredInErrorReason());
+		assertFalse(result.corrected());
+	}
+
+	@Test
+	void markImmunizationEnteredInError_ofAnotherPatient_throwsNotFoundAndPutsNothing() {
+		fhirClient.immunizationToReturn = storedImmunization();
+
+		var ex = assertThrows(NotFoundException.class, () -> service.markImmunizationEnteredInError("another-patient",
+				STORED_IMMUNIZATION_ID, new ImmunizationEnteredInErrorDto("8", MARKING_REASON)));
+
+		assertEquals("Impfeintrag nicht gefunden", ex.getMessage());
+		assertNull(fhirClient.putImmunization);
+	}
+
+	@Test
+	void markImmunizationEnteredInError_unknownId_throwsNotFoundAndPutsNothing() {
+		fhirClient.immunizationToReturn = new Immunization();
+
+		assertThrows(NotFoundException.class, () -> service.markImmunizationEnteredInError(STORED_PATIENT_ID,
+				"unknown", new ImmunizationEnteredInErrorDto("8", MARKING_REASON)));
+
+		assertNull(fhirClient.putImmunization);
+	}
+
+	@Test
+	void markImmunizationEnteredInError_versionConflict_isPassedOn() {
+		fhirClient.immunizationToReturn = storedImmunization();
+		fhirClient.putError = fhirError(412, "{\"resourceType\":\"OperationOutcome\"}");
+
+		var ex = assertThrows(FeignException.class, () -> service.markImmunizationEnteredInError(STORED_PATIENT_ID,
+				STORED_IMMUNIZATION_ID, new ImmunizationEnteredInErrorDto("8", MARKING_REASON)));
+
+		assertEquals(412, ex.status());
+	}
+
+	@Test
+	void immunizationEnteredInErrorDto_requiresVersionAndReason() {
+		assertThrows(IllegalArgumentException.class, () -> new ImmunizationEnteredInErrorDto(null, "Grund"));
+		assertThrows(IllegalArgumentException.class, () -> new ImmunizationEnteredInErrorDto("8\"", "Grund"));
+		assertThrows(IllegalArgumentException.class, () -> new ImmunizationEnteredInErrorDto("8", null));
+		assertThrows(IllegalArgumentException.class, () -> new ImmunizationEnteredInErrorDto("8", " "));
+		assertThrows(IllegalArgumentException.class,
+				() -> new ImmunizationEnteredInErrorDto("8", "x".repeat(501)));
+		assertDoesNotThrow(() -> new ImmunizationEnteredInErrorDto("8", "x".repeat(500)));
+	}
+
 	// ---- FHIR server rejections ----
 
 	@Test
@@ -652,6 +746,11 @@ class ImmunizationAdministrationServiceImplTest {
 		@Override
 		public Bundle getPatientLogEntries(String personId) {
 			// TODO Auto-generated method stub
+			return null;
+		}
+
+		@Override
+		public Bundle searchImmunizations(String patient, String status) {
 			return null;
 		}
 

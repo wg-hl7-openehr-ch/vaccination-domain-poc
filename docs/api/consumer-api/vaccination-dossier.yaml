@@ -6,7 +6,7 @@ paths:
   /patients/{patientId}:
     get:
       summary: Ruft die Stammdaten und alle Impfungen eines spezifischen Patienten ab
-      description: Liefert die minimalen Stammdaten des Patienten sowie eine flache Liste aller verabreichten Impfungen.
+      description: Liefert die minimalen Stammdaten des Patienten sowie eine flache Liste aller verabreichten Impfungen. Impfungen, die als Fehler markiert wurden (entered-in-error), sind nicht enthalten.
       parameters:
         - name: patientId
           in: path
@@ -44,7 +44,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VaccinationDto'
-          description: Flache Liste aller Impfungen dieses Patienten
+          description: Flache Liste aller Impfungen dieses Patienten, ohne die als Fehler markierten
       required:
         - firstName
         - lastName
