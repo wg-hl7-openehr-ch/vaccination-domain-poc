@@ -165,7 +165,7 @@ public class ImmunizationAdministrationServiceImpl extends AbstractReadService
 		var immunization = fhirClient.getImmunizationById(immunizationId);
 		if (immunization == null
 				|| !patientIamId.equals(immunization.getPatient().getReferenceElement().getIdPart())) {
-			throw new NotFoundException("Impfeintrag nicht gefunden");
+			throw new NotFoundException("Immunization " + immunizationId + " not found for this patient");
 		}
 
 		if (updateDto.vaccinationDate() != null) {

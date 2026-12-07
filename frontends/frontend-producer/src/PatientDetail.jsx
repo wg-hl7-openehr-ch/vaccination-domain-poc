@@ -76,7 +76,7 @@ function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVacci
     }
   }, [justAdded]);
 
-  // Nach einer Korrektur (oder einem Versionskonflikt) die Liste neu laden
+  // Reload the list after a correction (or a version conflict)
   useEffect(() => {
     if (vaccinationsStamp) {
       loadVaccinations();
@@ -224,9 +224,9 @@ function PatientDetail({ patientId, onBack, onAddVaccination, justAdded, onVacci
       <div className="toast-success">
           <div className="toast-icon"><Icon.Check /></div>
           <div>
-            <div className="toast-title">Impfung korrigiert</div>
+            <div className="toast-title">{t("detail.correctedTitle")}</div>
             <div className="toast-sub">
-              {justCorrected.vaccine} · {formatDate(justCorrected.date, { short: true })} wurde als neue Version gespeichert.
+              {t("detail.correctedText", { vaccine: justCorrected.vaccine, date: formatDate(justCorrected.date, { short: true }) })}
             </div>
           </div>
         </div>
@@ -366,7 +366,7 @@ function VaccinationGroup({ group, justAddedId, onEdit }) {
                     <span className="vax-vaccine">{r.vaccine}</span>
                     <span className="vax-dose-pill">{doseLabel}</span>
                     {justAddedId === r.id && <span className="badge badge-success">{t("group.new")}</span>}
-                    {r.corrected && <span className="badge badge-neutral">Korrigiert am {formatDate(r.lastUpdated, { short: true })}</span>}
+                    {r.corrected && <span className="badge badge-neutral">{r.lastUpdated ? t("group.correctedOn", { date: formatDate(r.lastUpdated, { short: true }) }) : t("group.corrected")}</span>}
                   </div>
                   <div className="vax-entry-meta-row">
                     <span><b className="tnum">{formatDate(r.date)}</b></span>
@@ -390,9 +390,9 @@ function VaccinationGroup({ group, justAddedId, onEdit }) {
                 <div className="vax-entry-side">
                   <div className="vax-entry-doc">{r.practitioner?.doctorName || 'Dr. S. Müller'}</div>
                   <div className="vax-entry-gln mono">{r.practitioner ? 'GLN ' + r.practitioner.gln?.slice(0, 4) + '…' + r.practitioner.gln?.slice(-4) : 'GLN 7601…3456'}</div>
-                  {/* nur Einträge mit Version lassen sich korrigieren */}
+                  {/* only entries with a version can be corrected */}
                   {onEdit && r.version &&
-                    <button className="btn btn-sm vax-entry-edit" onClick={() => onEdit(r)}>Bearbeiten</button>
+                    <button className="btn btn-sm vax-entry-edit" onClick={() => onEdit(r)}>{t("group.edit")}</button>
                   }
                 </div>
               </div>

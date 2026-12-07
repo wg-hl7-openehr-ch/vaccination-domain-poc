@@ -125,7 +125,7 @@ class ImmunizationProviderErrorMappingTest {
 				.perform(put("/api/immunizations/i1").param("personId", "p1").contentType(MediaType.APPLICATION_JSON)
 						.content(UPDATE_BODY))
 				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.message").value("Eintrag wurde inzwischen geändert, bitte neu laden"));
+				.andExpect(jsonPath("$.message").value("Immunization was changed since it was read; reload it and try again"));
 	}
 
 	@Test
@@ -139,11 +139,11 @@ class ImmunizationProviderErrorMappingTest {
 
 	@Test
 	void update_notFoundException_returns404WithMessage() throws Exception {
-		mvcThrowing(new NotFoundException("Impfeintrag nicht gefunden"))
+		mvcThrowing(new NotFoundException("Immunization i1 not found for this patient"))
 				.perform(put("/api/immunizations/i1").param("personId", "p1").contentType(MediaType.APPLICATION_JSON)
 						.content(UPDATE_BODY))
 				.andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.message").value("Impfeintrag nicht gefunden"));
+				.andExpect(jsonPath("$.message").value("Immunization i1 not found for this patient"));
 	}
 
 	@Test
@@ -161,7 +161,7 @@ class ImmunizationProviderErrorMappingTest {
 				.perform(put("/api/immunizations/i1").param("personId", "p1").contentType(MediaType.APPLICATION_JSON)
 						.content("{\"version\":\"1\",\"lotNumber\":\"LOT2\"}"))
 				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.message").value("Grund der Korrektur ist ein Pflichtfeld"));
+				.andExpect(jsonPath("$.message").value("reason is required"));
 	}
 
 	@Test

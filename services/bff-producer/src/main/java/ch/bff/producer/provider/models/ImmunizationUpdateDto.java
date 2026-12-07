@@ -17,11 +17,11 @@ public record ImmunizationUpdateDto(
     private static final int MAX_REASON_LENGTH = 500;
 
     public ImmunizationUpdateDto {
-        if (version == null || version.isBlank()) throw new IllegalArgumentException("Version ist ein Pflichtfeld");
-        if (!version.matches("\\d+")) throw new IllegalArgumentException("Version muss eine Zahl sein");
-        if (reason == null || reason.isBlank()) throw new IllegalArgumentException("Grund der Korrektur ist ein Pflichtfeld");
-        if (reason.length() > MAX_REASON_LENGTH) throw new IllegalArgumentException("Grund der Korrektur darf höchstens " + MAX_REASON_LENGTH + " Zeichen lang sein");
-        if (lotNumber != null && lotNumber.isBlank()) throw new IllegalArgumentException("Chargennummer darf nicht leer sein");
-        if (doseNumber != null && doseNumber < 1) throw new IllegalArgumentException("Dosisnummer muss mindestens 1 sein");
+        if (version == null || version.isBlank()) throw new IllegalArgumentException("version is required");
+        if (!version.matches("\\d+")) throw new IllegalArgumentException("version must be a number");
+        if (reason == null || reason.isBlank()) throw new IllegalArgumentException("reason is required");
+        if (reason.length() > MAX_REASON_LENGTH) throw new IllegalArgumentException("reason must be at most " + MAX_REASON_LENGTH + " characters");
+        if (lotNumber != null && lotNumber.isBlank()) throw new IllegalArgumentException("lotNumber must not be blank");
+        if (doseNumber != null && doseNumber < 1) throw new IllegalArgumentException("doseNumber must be at least 1");
     }
 }

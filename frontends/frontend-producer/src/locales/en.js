@@ -98,7 +98,9 @@ window.I18N_RESOURCES.en = {
     "logUnknownType": "Unknown",
     "logShowArtefact": "Show artefact",
     "loadingVaccinations": "Loading vaccinations …",
-    "noVaccinations": "No vaccinations recorded yet. Click “Record new vaccination”."
+    "noVaccinations": "No vaccinations recorded yet. Click “Record new vaccination”.",
+    "correctedTitle": "Vaccination corrected",
+    "correctedText": "{{vaccine}} · {{date}} was saved as a new version."
   },
   "group": {
     "entries_one": "{{count}} entry",
@@ -109,7 +111,10 @@ window.I18N_RESOURCES.en = {
     "booster": "Booster",
     "new": "New",
     "batch": "Batch",
-    "reason": "Reason for vaccination: {{reason}}"
+    "reason": "Reason for vaccination: {{reason}}",
+    "corrected": "Corrected",
+    "correctedOn": "Corrected on {{date}}",
+    "edit": "Edit"
   },
   "form": {
     "dialogLabel": "Record new vaccination",

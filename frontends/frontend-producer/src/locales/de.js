@@ -98,7 +98,9 @@ window.I18N_RESOURCES.de = {
     "logUnknownType": "Unbekannt",
     "logShowArtefact": "Artefakt anzeigen",
     "loadingVaccinations": "Impfungen werden geladen …",
-    "noVaccinations": "Noch keine Impfungen erfasst. Klicke auf „Neue Impfung erfassen“."
+    "noVaccinations": "Noch keine Impfungen erfasst. Klicke auf „Neue Impfung erfassen“.",
+    "correctedTitle": "Impfung korrigiert",
+    "correctedText": "{{vaccine}} · {{date}} wurde als neue Version gespeichert."
   },
   "group": {
     "entries_one": "{{count}} Eintrag",
@@ -109,7 +111,10 @@ window.I18N_RESOURCES.de = {
     "booster": "Booster",
     "new": "Neu",
     "batch": "Charge",
-    "reason": "Impfgrund: {{reason}}"
+    "reason": "Impfgrund: {{reason}}",
+    "corrected": "Korrigiert",
+    "correctedOn": "Korrigiert am {{date}}",
+    "edit": "Bearbeiten"
   },
   "form": {
     "dialogLabel": "Neue Impfung erfassen",

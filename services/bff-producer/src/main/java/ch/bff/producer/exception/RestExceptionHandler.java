@@ -61,6 +61,6 @@ public class RestExceptionHandler {
             throw ex;
         }
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(Map.of("error", "Conflict", "message", "Eintrag wurde inzwischen geändert, bitte neu laden"));
+                .body(Map.of("error", "Conflict", "message", "Immunization was changed since it was read; reload it and try again"));
     }
 }

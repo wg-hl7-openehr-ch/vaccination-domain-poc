@@ -466,7 +466,7 @@ class ImmunizationAdministrationServiceImplTest {
 		var ex = assertThrows(NotFoundException.class,
 				() -> service.updateImmunization("another-patient", STORED_IMMUNIZATION_ID, update("LOT-NEU", null)));
 
-		assertEquals("Impfeintrag nicht gefunden", ex.getMessage());
+		assertEquals("Immunization " + STORED_IMMUNIZATION_ID + " not found for this patient", ex.getMessage());
 		assertNull(fhirClient.putImmunization);
 	}
 
@@ -488,7 +488,7 @@ class ImmunizationAdministrationServiceImplTest {
 		var ex = assertThrows(ValidationException.class, () -> service.updateImmunization(STORED_PATIENT_ID,
 				STORED_IMMUNIZATION_ID, update(null, LocalDate.of(1990, 1, 14))));
 
-		assertEquals("Impfdatum darf nicht vor dem Geburtsdatum liegen", ex.getMessage());
+		assertEquals("vaccinationDate (1990-01-14) must not be before the patient's birth date (1990-01-15)", ex.getMessage());
 		assertNull(fhirClient.putImmunization);
 	}
 

@@ -100,7 +100,9 @@ window.I18N_RESOURCES.fr = {
     "logUnknownType": "Inconnu",
     "logShowArtefact": "Afficher l'artefact",
     "loadingVaccinations": "Chargement des vaccinations …",
-    "noVaccinations": "Aucune vaccination saisie. Cliquez sur « Saisir une nouvelle vaccination »."
+    "noVaccinations": "Aucune vaccination saisie. Cliquez sur « Saisir une nouvelle vaccination ».",
+    "correctedTitle": "Vaccination corrigée",
+    "correctedText": "{{vaccine}} · {{date}} a été enregistré comme nouvelle version."
   },
   "group": {
     "entries_one": "{{count}} entrée",
@@ -112,7 +114,10 @@ window.I18N_RESOURCES.fr = {
     "booster": "Rappel",
     "new": "Nouveau",
     "batch": "Lot",
-    "reason": "Motif de vaccination : {{reason}}"
+    "reason": "Motif de vaccination : {{reason}}",
+    "corrected": "Corrigé",
+    "correctedOn": "Corrigé le {{date}}",
+    "edit": "Modifier"
   },
   "form": {
     "dialogLabel": "Saisir une nouvelle vaccination",
