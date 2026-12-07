@@ -1,20 +1,22 @@
 // Screen 3 — New vaccination form (modal-style sheet)
 
-function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
+function VaccinationForm({ patient, initial, onCancel, onVaccinationCreated, onVaccinationCorrected, onStale }) {
   const t = useT();
   const { manufacturers, routes, sites, units, reasons } = window.AppData;
+  const isEdit = !!initial;
 
   const todayIso = localIsoToday();
 
   const [vaccineCatalog, setVaccineCatalog] = useState(window.AppData.vaccineCatalog);
 
   useEffect(() => {
+    if (isEdit) return;
     DataService.fetchVaccineCodes()
       .then(setVaccineCatalog)
       .catch(() => {/* keep fallback */});
   }, []);
 
-  const [form, setForm] = useState({
+  const [initialForm] = useState(() => ({
     vaccine: "",
     vaccineCode: "",
     date: todayIso,
@@ -30,12 +32,26 @@ function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
     doseNumber: "",
     doseTotal: "",
     hasAdverse: false,
-    adverseText: ""
-  });
+    adverseText: "",
+    correctionReason: "",
+    ...(isEdit ? {
+      vaccine: initial.vaccine,
+      date: initial.date,
+      manufacturer: initial.manufacturer,
+      batch: initial.batch,
+      route: DataService.routeFromApi(initial.route),
+      amount: initial.administeredDose ? String(initial.administeredDose.value) : "",
+      unit: initial.administeredDose?.unit || "ml",
+      reason: initial.vaccinationReason?.code || "",
+      doseNumber: initial.doseNumber ? String(initial.doseNumber) : ""
+    } : {})
+  }));
+  const [form, setForm] = useState(initialForm);
 
   const [touched, setTouched] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState(null);
+  const [staleError, setStaleError] = useState(false);
   const SUPPRESS_ERROR_ON_SUBMIT = true;
   const set = (k, v) => {
     setForm((prev) => ({ ...prev, [k]: v }));
@@ -67,20 +83,68 @@ function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
     dateErrorIsLive = true;
   }
   if (incompleteDates.expiry) errors.expiry = t("common.invalidDate");
-  if (!form.batch) errors.batch = requiredText;
-  if (!form.amount) errors.amount = requiredText;
+  // In a correction a field is only required if the entry already has it (imports have gaps).
+  const required = (k) => !isEdit || !!initialForm[k];
+  if (!form.batch && required("batch")) errors.batch = requiredText;
+  if (!form.amount && required("amount")) errors.amount = requiredText;
+  if (isEdit) {
+    if (form.amount && !(Number(form.amount) > 0)) errors.amount = t("form.invalidAmount");
+    if (!form.doseNumber && required("doseNumber")) errors.doseNumber = requiredText;
+    else if (form.doseNumber && parseInt(form.doseNumber, 10) < 1) errors.doseNumber = t("form.doseNumberMin");
+    if (!form.correctionReason.trim()) errors.correctionReason = requiredText;
+  }
 
   const isValid = Object.keys(errors).length === 0;
 
+  const changes = {};
+  if (isEdit) {
+    if (form.batch !== initialForm.batch) changes.lotNumber = form.batch;
+    if (form.manufacturer.trim() !== initialForm.manufacturer.trim()) changes.marketingAuthorizationHolder = form.manufacturer.trim();
+    if (form.date !== initialForm.date) changes.vaccinationDate = form.date;
+    if (form.route !== initialForm.route) changes.routeOfAdministration = DataService.routeToApi(form.route);
+    const amountChanged = initialForm.amount === "" ? form.amount !== "" : Number(form.amount) !== Number(initialForm.amount);
+    if (amountChanged || form.unit !== initialForm.unit) changes.administeredDose = { value: Number(form.amount), unit: form.unit };
+    if (form.reason !== initialForm.reason) {
+      const selectedReason = reasons.find(r => r.code === form.reason);
+      changes.vaccinationReason = { code: selectedReason.code, display: selectedReason.display };
+    }
+    if (form.doseNumber !== initialForm.doseNumber) changes.doseNumber = parseInt(form.doseNumber, 10);
+  }
+  const hasChanges = Object.keys(changes).length > 0;
+  const canSubmit = isValid && (!isEdit || (hasChanges && !staleError));
+  const onlyReasonPending = isEdit && Object.keys(errors).length === 1 && errors.correctionReason && !touched.correctionReason;
+  const showsInputError = !isValid && Object.keys(touched).length > 0 && !onlyReasonPending;
+  const editHint = !isEdit || staleError || serverError || showsInputError ? null
+    : !hasChanges ? t("form.noChanges")
+    : errors.correctionReason ? t("form.correctionReasonMissing")
+    : null;
+
+  const unitOptions = isEdit && !units.some(u => u.value === initialForm.unit)
+    ? [...units, { value: initialForm.unit }]
+    : units;
+  const reasonOptions = isEdit && !reasons.some(r => r.code === initialForm.reason)
+    ? [{ code: initialForm.reason, display: initial.vaccinationReason?.display || initialForm.reason || t("form.reasonNotRecorded") }, ...reasons]
+    : reasons;
+
   const submit = async () => {
     if (!isValid) {
-      setTouched({ vaccine: 1, date: 1, expiry: 1, batch: 1, amount: 1 });
+      setTouched({ vaccine: 1, date: 1, expiry: 1, batch: 1, amount: 1, doseNumber: 1, correctionReason: 1 });
       return;
     }
 
     setSubmitting(true);
     setServerError(null);
     try {
+      if (isEdit) {
+        const updated = await DataService.updateImmunization(patient.id, initial.id, {
+          version: initial.version,
+          reason: form.correctionReason.trim(),
+          ...changes
+        });
+        onVaccinationCorrected(DataService.transformVaccination(updated));
+        return;
+      }
+
       const doseNum = parseInt(form.doseNumber, 10) || 1;
       const seriesDoses = form.doseTotal ? parseInt(form.doseTotal, 10) : null;
       const amountVal = parseFloat(form.amount) || 0;
@@ -111,7 +175,15 @@ function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
       onVaccinationCreated(record);
     } catch (err) {
       console.error('Fehler beim Speichern der Impfung:', err);
-      if (err.status === 400) {
+      if (isEdit) {
+        if (err.status === 409) {
+          // changed by someone else in the meantime: reload the list, this state can no longer be saved
+          setStaleError(true);
+          onStale();
+        } else {
+          setServerError(err);
+        }
+      } else if (err.status === 400) {
         setServerError(err);
       } else if (SUPPRESS_ERROR_ON_SUBMIT) {
         onCancel();
@@ -125,11 +197,11 @@ function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
 
   return (
     <div className="sheet-backdrop" onClick={onCancel}>
-      <aside className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("form.dialogLabel")}>
+      <aside className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={isEdit ? t("form.dialogLabelEdit") : t("form.dialogLabel")}>
         <header className="sheet-head">
           <div>
-            <div className="sheet-eyebrow">{t("form.eyebrow")}</div>
-            <h2 className="sheet-title">{t("form.title")}</h2>
+            <div className="sheet-eyebrow">{isEdit ? t("form.eyebrowEdit") : t("form.eyebrow")}</div>
+            <h2 className="sheet-title">{isEdit ? t("form.titleEdit") : t("form.title")}</h2>
             <div className="sheet-sub">
               {withElements(t("form.forPatient"), { patient: <b>{patient.lastName}, {patient.firstName}</b> })}
               <span className="muted"> · {formatDate(patient.dob, { short: true })}</span>
@@ -143,19 +215,26 @@ function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
         <div className="sheet-body">
           <FormGroup title={t("form.sectionVaccine")} eyebrow="1">
             <div className="grid-2">
+              {isEdit ?
+              <Field label={t("form.vaccine")} hint={t("form.vaccineNotEditable")}>
+                <input className="input" value={form.vaccine} disabled />
+              </Field> :
               <Field label={t("form.vaccine")} required>
                 <select className="select" value={form.vaccine} onChange={(e) => set("vaccine", e.target.value)}>
                   {vaccineCatalog.map((r) => <option key={r.combined} value={r.combined}>{r.display}</option>)}
                 </select>
               </Field>
+              }
               <Field label={t("form.batch")} required hint={t("form.batchHint")} error={touched.batch && errors.batch}>
                 <input className="input mono" placeholder="A1B2C3" value={form.batch}
                 onChange={(e) => set("batch", e.target.value.toUpperCase())} onBlur={() => touch("batch")} />
               </Field>
+              {!isEdit &&
               <Field label={t("form.productNumber")} hint={t("form.productNumberHint")}>
                 <input className="input mono" placeholder="7680006810037" value={form.vaccineCode}
                 onChange={(e) => set("vaccineCode", e.target.value)} />
               </Field>
+              }
               <Autocomplete
                 label={t("form.manufacturer")}
                 placeholder={t("common.example", { value: "GlaxoSmithKline" })}
@@ -166,10 +245,12 @@ function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
                 error={touched.manufacturer && errors.manufacturer}
               />
              
+              {!isEdit &&
               <Field label={t("form.expiry")} hint={t("form.expiryHint")} error={touched.expiry && errors.expiry}>
                 <input className="input tnum" type="date" max="9999-12-31"
                 value={form.expiry} onChange={(e) => setDateField("expiry", e.target)} onBlur={(e) => blurDateField("expiry", e.target)} />
               </Field>
+              }
             </div>
           </FormGroup>
 
@@ -200,16 +281,18 @@ function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
                   <input className="input tnum" inputMode="decimal" placeholder="0.5" value={form.amount}
                   onChange={(e) => set("amount", e.target.value)} onBlur={() => touch("amount")} />
                   <select className="select affix-select" value={form.unit} onChange={(e) => set("unit", e.target.value)}>
-                    {units.map((u) => <option key={u.value} value={u.value}>{t(u.labelKey)}</option>)}
+                    {unitOptions.map((u) => <option key={u.value} value={u.value}>{u.labelKey ? t(u.labelKey) : u.value}</option>)}
                   </select>
                 </div>
               </Field>
 
+              {!isEdit &&
               <Field label={t("form.site")} required style={{ gridColumn: "1 / -1" }}>
                 <select className="select" value={form.site} onChange={(e) => set("site", e.target.value)}>
                   {sites.map((s) => <option key={s.value} value={s.value}>{t(s.labelKey)}</option>)}
                 </select>
               </Field>
+              }
             </div>
           </FormGroup>
 
@@ -217,24 +300,29 @@ function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
             <div className="grid-2">
               <Field label={t("form.reason")} required>
                 <select className="select" value={form.reason} onChange={(e) => set("reason", e.target.value)}>
-                  {reasons.map((r) => <option key={r.code} value={r.code}>{reasonLabel(t, r)}</option>)}
+                  {reasonOptions.map((r) => <option key={r.code} value={r.code}>{reasonLabel(t, r)}</option>)}
                 </select>
               </Field>
 
-              <Field label={t("form.doseNumber")}>
+              <Field label={t("form.doseNumber")} error={touched.doseNumber && errors.doseNumber}>
                 <div className="dose-row">
                   <input className="input tnum" placeholder="2" value={form.doseNumber}
-                  onChange={(e) => set("doseNumber", e.target.value.replace(/[^\d]/g, ""))} />
+                  onChange={(e) => set("doseNumber", e.target.value.replace(/[^\d]/g, ""))} onBlur={() => touch("doseNumber")} />
+                  {!isEdit &&
+                  <>
                   <span className="dose-sep">{t("form.doseOf")}</span>
                   <input className="input tnum" placeholder="3" value={form.doseTotal}
                   onChange={(e) => set("doseTotal", e.target.value.replace(/[^\d]/g, ""))} />
                   <span className="field-hint" style={{ marginLeft: 8 }}>
                     {form.doseNumber && form.doseTotal ? t("form.doseHint", { number: form.doseNumber, total: form.doseTotal }) : t("form.boosterHint")}
                   </span>
+                  </>
+                  }
                 </div>
               </Field>
             </div>
 
+            {!isEdit &&
             <Field label={t("form.adverse")} hint={t("form.adverseHint")}>
               <label className="toggle-row">
                 <input type="checkbox" checked={form.hasAdverse} onChange={(e) => set("hasAdverse", e.target.checked)} />
@@ -255,8 +343,23 @@ function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
                 </>
               }
             </Field>
+            }
           </FormGroup>
 
+          {isEdit &&
+          <FormGroup title={t("form.sectionCorrection")} eyebrow="4">
+            <Field label={t("form.correctionReason")} required hint={t("form.correctionReasonHint")} error={touched.correctionReason && errors.correctionReason}>
+              <textarea
+              className="textarea"
+              maxLength={500}
+              placeholder={t("form.correctionReasonPlaceholder")}
+              value={form.correctionReason}
+              onChange={(e) => set("correctionReason", e.target.value)} onBlur={() => touch("correctionReason")} />
+            </Field>
+          </FormGroup>
+          }
+
+          {!isEdit &&
           <div className="audit-trail">
             <div className="audit-icon"><Icon.Info /></div>
             <div className="audit-text">
@@ -264,25 +367,30 @@ function VaccinationForm({ patient, onCancel, onVaccinationCreated }) {
               <br />{withElements(t("form.timestamp"), { timestamp: <span className="tnum">{formatDateTime(new Date())}</span> })}
             </div>
           </div>
+          }
         </div>
 
         <footer className="sheet-foot">
           <div className="foot-left">
-            {!isValid && Object.keys(touched).length > 0 &&
+            {showsInputError &&
             <span className="foot-error"><Icon.Alert /> {Object.values(errors).includes(requiredText) ? t("form.fillRequired") : t("form.checkInput")}</span>
             }
             {serverError &&
               <span className="foot-error" role="alert">
-                <Icon.Alert /> {t("form.saveFailed", { message: serverError.serverMessage || t("detail.tryAgainLater") })}
+                <Icon.Alert /> {t(isEdit ? "form.correctionSaveFailed" : "form.saveFailed", { message: serverError.serverMessage || t("detail.tryAgainLater") })}
               </span>}
+            {staleError && <span className="foot-error" role="alert"><Icon.Alert /> {t("form.correctionStale")}</span>}
+            {editHint && <span className="field-hint">{editHint}</span>}
           </div>
           <div className="foot-right">
-            <button className="btn" onClick={onCancel} disabled={submitting}>{t("common.cancel")}</button>
+            <button className="btn" onClick={onCancel} disabled={submitting}>{staleError ? t("common.close") : t("common.cancel")}</button>
+            {!isEdit &&
             <button className="btn" onClick={submit} disabled={!isValid || submitting} style={(!isValid || submitting) ? { opacity: 0.5 } : null}>
               {submitting ? t("common.saving") : t("form.saveAndContinue")}
             </button>
-            <button className="btn btn-primary" onClick={submit} disabled={!isValid || submitting} style={(!isValid || submitting) ? { opacity: 0.5 } : null}>
-              <Icon.Check /> {submitting ? t("common.saving") : t("form.save")}
+            }
+            <button className="btn btn-primary" onClick={submit} disabled={!canSubmit || submitting} style={(!canSubmit || submitting) ? { opacity: 0.5 } : null}>
+              <Icon.Check /> {submitting ? t("common.saving") : isEdit ? t("form.saveCorrection") : t("form.save")}
             </button>
           </div>
         </footer>

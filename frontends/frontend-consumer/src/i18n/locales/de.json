@@ -60,6 +60,8 @@
     "batch": "Charge {{batch}}",
     "reason": "Impfgrund: {{reason}}",
     "entryLabel": "{{vaccine}}, {{dose}}, {{date}}, Hersteller {{manufacturer}}, Charge {{batch}}",
-    "entryLabelWithReason": "{{vaccine}}, {{dose}}, {{date}}, Hersteller {{manufacturer}}, Charge {{batch}}, Impfgrund: {{reason}}"
+    "entryLabelWithReason": "{{vaccine}}, {{dose}}, {{date}}, Hersteller {{manufacturer}}, Charge {{batch}}, Impfgrund: {{reason}}",
+    "corrected": "Korrigiert",
+    "correctedOn": "Korrigiert am {{date}}"
   }
 }

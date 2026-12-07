@@ -65,6 +65,8 @@
     "batch": "Lotto {{batch}}",
     "reason": "Motivo della vaccinazione: {{reason}}",
     "entryLabel": "{{vaccine}}, {{dose}}, {{date}}, produttore {{manufacturer}}, lotto {{batch}}",
-    "entryLabelWithReason": "{{vaccine}}, {{dose}}, {{date}}, produttore {{manufacturer}}, lotto {{batch}}, motivo della vaccinazione: {{reason}}"
+    "entryLabelWithReason": "{{vaccine}}, {{dose}}, {{date}}, produttore {{manufacturer}}, lotto {{batch}}, motivo della vaccinazione: {{reason}}",
+    "corrected": "Corretto",
+    "correctedOn": "Corretto il {{date}}"
   }
 }

@@ -60,6 +60,8 @@
     "batch": "Batch {{batch}}",
     "reason": "Reason for vaccination: {{reason}}",
     "entryLabel": "{{vaccine}}, {{dose}}, {{date}}, manufacturer {{manufacturer}}, batch {{batch}}",
-    "entryLabelWithReason": "{{vaccine}}, {{dose}}, {{date}}, manufacturer {{manufacturer}}, batch {{batch}}, reason for vaccination: {{reason}}"
+    "entryLabelWithReason": "{{vaccine}}, {{dose}}, {{date}}, manufacturer {{manufacturer}}, batch {{batch}}, reason for vaccination: {{reason}}",
+    "corrected": "Corrected",
+    "correctedOn": "Corrected on {{date}}"
   }
 }

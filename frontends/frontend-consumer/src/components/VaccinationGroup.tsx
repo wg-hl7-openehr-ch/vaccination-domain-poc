@@ -51,9 +51,15 @@ function Entry({ entry, isLast }: { entry: Vaccination; isLast: boolean }) {
     batch: entry.batch,
     reason: entry.vaccinationReason?.display,
   };
-  const label = entry.vaccinationReason
+  const correctedText = entry.corrected
+    ? (entry.lastUpdated
+      ? t('group.correctedOn', { date: formatDate(entry.lastUpdated, { short: true }) })
+      : t('group.corrected'))
+    : '';
+  const correctedLabel = correctedText ? `, ${correctedText}` : '';
+  const label = (entry.vaccinationReason
     ? t('group.entryLabelWithReason', labelParams)
-    : t('group.entryLabel', labelParams);
+    : t('group.entryLabel', labelParams)) + correctedLabel;
 
   return (
     <View style={styles.entryRow} accessible accessibilityLabel={label}>
@@ -79,6 +85,9 @@ function Entry({ entry, isLast }: { entry: Vaccination; isLast: boolean }) {
           <Text style={styles.reasonText}>
             {t('group.reason', { reason: entry.vaccinationReason.display })}
           </Text>
+        ) : null}
+        {correctedText ? (
+          <Text style={styles.correctedText}>{correctedText}</Text>
         ) : null}
       </View>
     </View>
@@ -194,5 +203,10 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginTop: 4,
     fontSize: font.label,
+  },
+  correctedText: {
+    marginTop: 4,
+    fontSize: font.caption,
+    color: colors.textMuted,
   },
 });
