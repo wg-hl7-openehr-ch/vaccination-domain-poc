@@ -56,6 +56,11 @@ components:
       type: object
       description: Repräsentiert einen einzelnen Impfeintrag
       properties:
+        id:
+          type: string
+          format: uuid
+          example: "0df77a69-3ab1-46de-8d15-3fbe050696ae"
+          description: Die ID der zugrunde liegenden Immunization. Ein Kombinationsimpfstoff ergibt pro Zielkrankheit einen Eintrag; diese Einträge tragen dieselbe ID.
         targetDisease:
           type: string
           example: "Influenza (saisonal)"
@@ -90,7 +95,7 @@ components:
           example: "Oberarm links"
         vaccinationReason:
           type: object
-          description: Der Grund für die Impfung basierend auf dem Schweizer Risks ValueSet (http://fhir.ch/ig/ch-vacd/ValueSet/ch-vacd-risks-vs)
+          description: Der Grund für die Impfung basierend auf dem Schweizer Risks ValueSet (http://fhir.ch/ig/ch-vacd/ValueSet/ch-vacd-risks-vs). Fehlt, wenn die Immunization keinen Impfgrund enthält.
           properties:
             code:
               type: string
@@ -103,7 +108,7 @@ components:
             swissLabel:
               type: string
               example: "Risikogruppe — beruflich"
-              description: Die praxisnahe Bezeichnung auf Deutsch für die Schweizer Benutzeroberfläche
+              description: Die praxisnahe Bezeichnung auf Deutsch für die Schweizer Benutzeroberfläche. Fehlt, wenn für den Code keine Bezeichnung hinterlegt ist; das Frontend zeigt dann den Display-Namen.
           required:
             - code
             - display

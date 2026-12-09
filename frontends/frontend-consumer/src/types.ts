@@ -4,7 +4,7 @@
 export interface VaccinationReason {
   readonly code: string;
   readonly display: string;
-  readonly swissLabel: string;
+  readonly swissLabel?: string; // German label; absent for codes the BFF has no label for
 }
 
 export interface Vaccination {

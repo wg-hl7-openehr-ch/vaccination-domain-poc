@@ -38,9 +38,13 @@ function Entry({ entry, isLast }: { entry: Vaccination; isLast: boolean }) {
     ? 'Booster'
     : (entry.doseNumber && entry.seriesDoses)
       ? `Dosis ${entry.doseNumber} / ${entry.seriesDoses}`
-      : entry.dose;
+      : entry.doseNumber
+        ? `Dosis ${entry.doseNumber}`
+        : entry.dose;
 
-  const reasonLabel = entry.vaccinationReason ? `, Impfgrund: ${entry.vaccinationReason.swissLabel}` : '';
+  const reason = entry.vaccinationReason;
+  const reasonText = reason ? (reason.swissLabel || reason.display || reason.code) : '';
+  const reasonLabel = reasonText ? `, Impfgrund: ${reasonText}` : '';
   const correctedText = entry.corrected
     ? (entry.lastUpdated ? `Korrigiert am ${formatDate(entry.lastUpdated, { short: true })}` : 'Korrigiert')
     : '';
@@ -67,9 +71,9 @@ function Entry({ entry, isLast }: { entry: Vaccination; isLast: boolean }) {
         <Text style={styles.entrySub}>
           {entry.route} · {entry.site}
         </Text>
-        {entry.vaccinationReason ? (
+        {reasonText ? (
           <Text style={styles.reasonText}>
-            Impfgrund: {entry.vaccinationReason.swissLabel}
+            Impfgrund: {reasonText}
           </Text>
         ) : null}
         {correctedText ? (
