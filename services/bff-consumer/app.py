@@ -25,6 +25,25 @@ GENDER_DE = {
     "unknown": "unbekannt",
 }
 
+REASON_LABEL_DE = {
+    "33879002": "Grundimmunisierung",
+    "359953009": "Auffrischimpfung (Booster)",
+    "308432007": "Nachholimpfung",
+    "14747002": "Reiseimpfung",
+    "409516001": "Postexpositionsprophylaxe",
+    "223366009": "Risikogruppe: Medizinisches Fachpersonal (beruflich)",
+    "1237021005": "Risikogruppe: FSME-Exposition (Endemiegebiet)",
+    "1237028004": "Risikogruppe: Erhöhtes Influenza-Expositionsrisiko",
+    "870577009": "Risikogruppe: Erhöhtes COVID-19-Expositionsrisiko",
+    "77386006": "Risikogruppe: Schwangere Patientin",
+    "226034001": "Risikogruppe: IV-Drogenkonsum",
+    "56265001": "Risikogruppe: Chronische Herzerkrankung (medizinisch)",
+    "19829001": "Risikogruppe: Chronische Atemwegserkrankung (medizinisch)",
+    "75934005": "Risikogruppe: Stoffwechselerkrankung (z. B. Diabetes)",
+    "90708001": "Risikogruppe: Chronische Nierenerkrankung",
+    "414029004": "Risikogruppe: Immundefizienz / Immungeschwächt",
+}
+
 app = FastAPI(title="CH VACD Consumer BFF", version="0.1.0")
 fhir = httpx.AsyncClient(
     timeout=TIMEOUT,
@@ -160,6 +179,19 @@ def _calc_age(birth_date_str: str | None) -> int | None:
     return max(today.year - y - ((today.month, today.day) < (m, d)), 0)
 
 
+def _vaccination_reason(imm: dict[str, Any]) -> dict[str, str] | None:
+    reason = (imm.get("reasonCode") or [{}])[0]
+    coding = (reason.get("coding") or [{}])[0]
+    code = coding.get("code") or ""
+    display = coding.get("display") or reason.get("text") or ""
+    if not code and not display:
+        return None
+    result = {"code": code, "display": display}
+    if code in REASON_LABEL_DE:
+        result["swissLabel"] = REASON_LABEL_DE[code]
+    return result
+
+
 def _expand_vaccinations(imm: dict[str, Any]) -> list[dict[str, Any]]:
     vaccine = imm.get("vaccineCode") or {}
     vaccine_coding = (vaccine.get("coding") or [{}])[0]
@@ -202,13 +234,18 @@ def _expand_vaccinations(imm: dict[str, Any]) -> list[dict[str, Any]]:
     corrected = version.isdigit() and int(version) > 1
     last_updated = meta.get("lastUpdated") or ""
 
-    return [
+    vaccination_reason = _vaccination_reason(imm)
+
+    rows = [
         {
+            "id": imm.get("id") or "",
             "targetDisease": disease,
             "vaccineName": vaccine_name,
             "vaccineCode": vaccine_coding.get("code") or "",
             "season": "",
             "doseSequence": dose_sequence,
+            "doseNumber": "" if dose_num is None else str(dose_num),
+            "seriesDoses": "" if series is None else str(series),
             "vaccinationDate": vaccination_date,
             "manufacturer": manufacturer,
             "lotNumber": lot_number,
@@ -219,3 +256,7 @@ def _expand_vaccinations(imm: dict[str, Any]) -> list[dict[str, Any]]:
         }
         for disease in target_diseases
     ]
+    if vaccination_reason is not None:
+        for row in rows:
+            row["vaccinationReason"] = vaccination_reason
+    return rows
